@@ -75,6 +75,12 @@ wrong with a RAM boot, hold power until the phone restarts. You do all of this a
 Wi-Fi is next, then sound. If you have this phone and want to help, or you've tried it on another
 model, open an issue.
 
+## Support
+
+If this is useful to you, you can support it through
+[GitHub Sponsors](https://github.com/sponsors/kashcotton) or
+[Ko-fi](https://ko-fi.com/kashcotton).
+
 ## Credits
 
 Most of the SoC support comes from Bruno Gregório's
