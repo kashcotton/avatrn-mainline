@@ -1,0 +1,18 @@
+# ztOSIAL manifest: Motorola Edge 2024 (avatrn, XT2405), Snapdragon 7s Gen 2.
+[device]
+codename = "motorola-avatrn"
+name = "Motorola Edge 2024"
+form_factor = "phone"
+scale = 3.0
+
+[gsi]
+min = "0.2.0"
+
+[ial.Perf1]
+backend = "generic"
+gpu_devfreq = "/sys/class/devfreq/3d00000.gpu"
+
+[android]
+binder = "binderfs"
+gralloc = "gbm"
+memory_budget_mb = 1600

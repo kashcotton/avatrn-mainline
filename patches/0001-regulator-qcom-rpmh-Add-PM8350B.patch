@@ -1,0 +1,37 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kash Cotton <254971883+kashcotton@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 18:27:02 -0800
+Subject: [PATCH] regulator: qcom-rpmh: Add PM8350B
+
+Its only LDO supplies 1.25 V to the display on the Motorola Edge 2024.
+---
+ drivers/regulator/qcom-rpmh-regulator.c | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/drivers/regulator/qcom-rpmh-regulator.c b/drivers/regulator/qcom-rpmh-regulator.c
+index 4b83fc4..403fd7f 100644
+--- a/drivers/regulator/qcom-rpmh-regulator.c
++++ b/drivers/regulator/qcom-rpmh-regulator.c
+@@ -1289,6 +1289,11 @@ static const struct rpmh_vreg_init_data pm6150_vreg_data[] = {
+ 	{}
+ };
+ 
++static const struct rpmh_vreg_init_data pm8350b_vreg_data[] = {
++	RPMH_VREG("ldo1",   "ldo%s1",  &pmic5_nldo,      "vdd-l1"),
++	{}
++};
++
+ static const struct rpmh_vreg_init_data pm6150l_vreg_data[] = {
+ 	RPMH_VREG("smps1",  "smp%s1",  &pmic5_ftsmps510, "vdd-s1"),
+ 	RPMH_VREG("smps2",  "smp%s2",  &pmic5_ftsmps510, "vdd-s2"),
+@@ -1675,6 +1680,10 @@ static const struct of_device_id __maybe_unused rpmh_regulator_match_table[] = {
+ 		.compatible = "qcom,pm8350-rpmh-regulators",
+ 		.data = pm8350_vreg_data,
+ 	},
++	{
++		.compatible = "qcom,pm8350b-rpmh-regulators",
++		.data = pm8350b_vreg_data,
++	},
+ 	{
+ 		.compatible = "qcom,pm8350c-rpmh-regulators",
+ 		.data = pm8350c_vreg_data,

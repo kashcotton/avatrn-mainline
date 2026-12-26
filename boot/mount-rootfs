@@ -1,0 +1,10 @@
+#!/bin/busybox sh
+# Mount /ram/root.erofs on /newroot. It's read-only, so changes go to a tmpfs on top
+# and are lost on reboot.
+set -e
+mkdir -p /lower /rw /newroot
+mount -t erofs -o ro /ram/root.erofs /lower
+mount -t tmpfs -o size=2g,mode=755 rw /rw
+mkdir -p /rw/up /rw/work
+mount -t overlay -o lowerdir=/lower,upperdir=/rw/up,workdir=/rw/work root /newroot
+for m in proc sys dev; do mount --bind /$m /newroot/$m; done

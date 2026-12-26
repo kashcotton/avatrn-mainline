@@ -1,0 +1,62 @@
+#!/bin/busybox sh
+# Small test system that runs from RAM and gives a shell over USB.
+
+/bin/busybox mkdir -p /proc /sys /dev /tmp /run /bin /sbin
+/bin/busybox --install -s /bin
+export PATH=/bin:/sbin
+
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+mount -t devtmpfs dev /dev
+mkdir -p /dev/pts
+mount -t devpts pts /dev/pts
+mount -t configfs cfg /sys/kernel/config
+mount -t pstore pstore /sys/fs/pstore 2>/dev/null
+hostname avatrn
+echo "avatrn: init started" >/dev/kmsg
+
+# USB: a serial port and a network card
+g=/sys/kernel/config/usb_gadget/g1
+mkdir -p $g/strings/0x409 $g/configs/c.1/strings/0x409 $g/functions/acm.0 $g/functions/ncm.0
+echo 0x1d6b >$g/idVendor
+echo 0x0104 >$g/idProduct
+echo "avatrn-mainline" >$g/strings/0x409/manufacturer
+echo "avatrn mainline" >$g/strings/0x409/product
+echo avatrn0 >$g/strings/0x409/serialnumber
+echo 02:5a:42:00:00:01 >$g/functions/ncm.0/dev_addr
+echo 02:00:00:00:42:02 >$g/functions/ncm.0/host_addr
+ln -s $g/functions/acm.0 $g/configs/c.1/
+ln -s $g/functions/ncm.0 $g/configs/c.1/
+
+i=0
+while [ $i -lt 60 ]; do
+	udc=$(ls /sys/class/udc 2>/dev/null | head -n1)
+	if [ -n "$udc" ]; then
+		echo "$udc" >$g/UDC && echo "avatrn: USB is up on $udc" >/dev/kmsg
+		break
+	fi
+	sleep 1
+	i=$((i+1))
+done
+[ -n "$udc" ] || echo "avatrn: no USB controller" >/dev/kmsg
+ifconfig usb0 172.16.42.1 netmask 255.255.255.0 up 2>/dev/null
+
+# Go back to Android after 10 minutes unless /run/hold exists
+( sleep 600; [ -e /run/hold ] || reboot -f ) &
+
+( while :; do
+	[ -c /dev/ttyGS0 ] && setsid sh -c 'exec sh -l </dev/ttyGS0 >/dev/ttyGS0 2>&1'
+	sleep 1
+done ) &
+
+# Switch to the real root filesystem once mount-rootfs has run and /run/go exists
+while [ ! -e /run/go ]; do sleep 1; done
+dmesg -n 4
+kill -9 -1
+sleep 1
+umount /sys/kernel/debug 2>/dev/null
+for m in proc dev sys; do
+	umount -l /newroot/$m 2>/dev/null
+	mount --move /$m /newroot/$m
+done
+exec switch_root /newroot /usr/lib/systemd/systemd

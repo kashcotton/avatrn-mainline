@@ -1,0 +1,66 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kash Cotton <254971883+kashcotton@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 18:27:02 -0800
+Subject: [PATCH] drm/msm: mdss: Take over a running display on SM6450
+
+The bootloader hands over with the splash screen still being scanned out.
+Stop the interface before the reset, then power the block down once so that
+the first DSI transfer does not run into stale state.
+---
+ drivers/clk/qcom/dispcc-sm6450.c |  1 +
+ drivers/gpu/drm/msm/msm_mdss.c   | 23 +++++++++++++++++++++++
+ 2 files changed, 24 insertions(+)
+
+diff --git a/drivers/clk/qcom/dispcc-sm6450.c b/drivers/clk/qcom/dispcc-sm6450.c
+index d9b3300..1fa9e3f 100644
+--- a/drivers/clk/qcom/dispcc-sm6450.c
++++ b/drivers/clk/qcom/dispcc-sm6450.c
+@@ -1429,6 +1429,7 @@ static struct gdsc disp_cc_mdss_core_gdsc = {
+ 	.clk_dis_wait_val = 0xf,
+ 	.pd = {
+ 		.name = "disp_cc_mdss_core_gdsc",
++		.flags = GENPD_FLAG_NO_STAY_ON,
+ 	},
+ 	.pwrsts = PWRSTS_OFF_ON,
+ 	.flags = HW_CTRL | POLL_CFG_GDSCR | RETAIN_FF_ENABLE,
+diff --git a/drivers/gpu/drm/msm/msm_mdss.c b/drivers/gpu/drm/msm/msm_mdss.c
+index dde51b1..a7a53a3 100644
+--- a/drivers/gpu/drm/msm/msm_mdss.c
++++ b/drivers/gpu/drm/msm/msm_mdss.c
+@@ -350,6 +350,21 @@ static int msm_mdss_reset(struct device *dev)
+ 				     "failed to acquire mdss reset\n");
+ 	}
+ 
++	if (of_device_is_compatible(dev->of_node, "qcom,sm6450-mdss")) {
++		void __iomem *intf1 = ioremap(0xae36000, 0x10);
++
++		/*
++		 * The bootloader leaves INTF1 scanning out. Resetting MDSS in the
++		 * middle of a fetch wedges its bus interface, so stop it first and
++		 * give it a few frames to drain.
++		 */
++		if (intf1) {
++			writel(0, intf1);
++			msleep(50);
++			iounmap(intf1);
++		}
++	}
++
+ 	reset_control_assert(reset);
+ 	/*
+ 	 * Tests indicate that reset has to be held for some period of time,
+@@ -510,6 +525,14 @@ static int mdss_probe(struct platform_device *pdev)
+ 
+ 	platform_set_drvdata(pdev, mdss);
+ 
++	/* Drop the state the bootloader left behind before DPU and DSI probe */
++	if (of_device_is_compatible(dev->of_node, "qcom,sm6450-mdss")) {
++		ret = pm_runtime_resume_and_get(dev);
++		if (!ret)
++			pm_runtime_put_sync_suspend(dev);
++		msleep(20);
++	}
++
+ 	/*
+ 	 * MDP5/DPU based devices don't have a flat hierarchy. There is a top
+ 	 * level parent: MDSS, and children: MDP5/DPU, DSI, HDMI, eDP etc.

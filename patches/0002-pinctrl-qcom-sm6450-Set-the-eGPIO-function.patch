@@ -1,0 +1,24 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kash Cotton <254971883+kashcotton@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 18:27:02 -0800
+Subject: [PATCH] pinctrl: qcom: sm6450: Set the eGPIO function
+
+GPIO 126 switches the touchscreen's I/O supply on avatrn. It is an eGPIO,
+so writes to it do nothing until the pin has been claimed from the
+low-power island.
+---
+ drivers/pinctrl/qcom/pinctrl-sm6450.c | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/drivers/pinctrl/qcom/pinctrl-sm6450.c b/drivers/pinctrl/qcom/pinctrl-sm6450.c
+index 68d3b58..c6d2e93 100644
+--- a/drivers/pinctrl/qcom/pinctrl-sm6450.c
++++ b/drivers/pinctrl/qcom/pinctrl-sm6450.c
+@@ -1074,6 +1074,7 @@ static const struct msm_pinctrl_soc_data sm6450_tlmm = {
+ 	.ngpios = 142,
+ 	.wakeirq_map = sm6450_pdc_map,
+ 	.nwakeirq_map = ARRAY_SIZE(sm6450_pdc_map),
++	.egpio_func = 9,
+ };
+ 
+ static int sm6450_tlmm_probe(struct platform_device *pdev)

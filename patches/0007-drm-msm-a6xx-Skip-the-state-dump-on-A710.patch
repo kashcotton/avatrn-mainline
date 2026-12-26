@@ -1,0 +1,31 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kash Cotton <254971883+kashcotton@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 18:27:03 -0800
+Subject: [PATCH] drm/msm/a6xx: Skip the state dump on A710
+
+Reading debugfs "gpu", or a GPU hang, rebooted the phone.
+---
+ drivers/gpu/drm/msm/adreno/a6xx_gpu_state.c | 8 ++++++--
+ 1 file changed, 6 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/gpu/drm/msm/adreno/a6xx_gpu_state.c b/drivers/gpu/drm/msm/adreno/a6xx_gpu_state.c
+index cdd1a27..6a34b9a 100644
+--- a/drivers/gpu/drm/msm/adreno/a6xx_gpu_state.c
++++ b/drivers/gpu/drm/msm/adreno/a6xx_gpu_state.c
+@@ -1587,10 +1587,14 @@ struct msm_gpu_state *a6xx_gpu_state_get(struct msm_gpu *gpu)
+ 	struct a6xx_crashdumper _dumper = { 0 }, *dumper = NULL;
+ 	struct adreno_gpu *adreno_gpu = to_adreno_gpu(gpu);
+ 	struct a6xx_gpu *a6xx_gpu = to_a6xx_gpu(adreno_gpu);
+-	struct a6xx_gpu_state *a6xx_state = kzalloc(sizeof(*a6xx_state),
+-		GFP_KERNEL);
++	struct a6xx_gpu_state *a6xx_state;
+ 	bool stalled;
+ 
++	/* There is no register list for the A710, and the A730's resets the SoC */
++	if (adreno_gpu->info->chip_ids[0] == 0x07010000)
++		return ERR_PTR(-ENODEV);
++
++	a6xx_state = kzalloc(sizeof(*a6xx_state), GFP_KERNEL);
+ 	if (!a6xx_state)
+ 		return ERR_PTR(-ENOMEM);
+ 

@@ -1,0 +1,190 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kash Cotton <254971883+kashcotton@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 18:27:03 -0800
+Subject: [PATCH] DEBUG: efi: earlycon: Print to the avatrn boot framebuffer
+
+There is no EFI on this phone. This reuses the driver to get kernel messages
+on screen before the display driver loads, which is the only output there is
+when USB does not come up.
+---
+ drivers/firmware/efi/earlycon.c | 82 +++++++++------------------------
+ 1 file changed, 23 insertions(+), 59 deletions(-)
+
+diff --git a/drivers/firmware/efi/earlycon.c b/drivers/firmware/efi/earlycon.c
+index d18a1a5..b50769d 100644
+--- a/drivers/firmware/efi/earlycon.c
++++ b/drivers/firmware/efi/earlycon.c
+@@ -14,6 +14,13 @@
+ 
+ #include <asm/early_ioremap.h>
+ 
++/* The framebuffer avatrn's bootloader leaves running */
++static struct screen_info fbsi = {
++	.orig_video_isVGA = VIDEO_TYPE_EFI, .lfb_base = 0xb8000000,
++	.lfb_width = 1080, .lfb_height = 2368, .lfb_depth = 32,
++	.lfb_linelength = 4320, .lfb_size = 4320 * 2400,
++};
++
+ static const struct console *earlycon_console __initdata;
+ static const struct font_desc *font;
+ static u16 cur_line_y, max_line_y;
+@@ -36,7 +43,7 @@ static int __init efi_earlycon_remap_fb(void)
+ 	if (!earlycon_console || !console_is_registered(earlycon_console))
+ 		return 0;
+ 
+-	efi_fb = memremap(fb_base, screen_info.lfb_size,
++	efi_fb = memremap(fb_base, fbsi.lfb_size,
+ 			  fb_wb ? MEMREMAP_WB : MEMREMAP_WC);
+ 
+ 	return efi_fb ? 0 : -ENOMEM;
+@@ -76,7 +83,7 @@ static void efi_earlycon_clear_scanline(unsigned int y)
+ 	unsigned long *dst;
+ 	u16 len;
+ 
+-	len = screen_info.lfb_linelength;
++	len = fbsi.lfb_linelength;
+ 	dst = efi_earlycon_map(y*len, len);
+ 	if (!dst)
+ 		return;
+@@ -85,41 +92,6 @@ static void efi_earlycon_clear_scanline(unsigned int y)
+ 	efi_earlycon_unmap(dst, len);
+ }
+ 
+-static void efi_earlycon_scroll_up(void)
+-{
+-	unsigned long *dst, *src;
+-	u16 maxlen = 0;
+-	u16 len;
+-	u32 i, height;
+-
+-	/* Find the cached maximum x coordinate */
+-	for (i = 0; i < max_line_y; i++) {
+-		if (efi_x_array[i] > maxlen)
+-			maxlen = efi_x_array[i];
+-	}
+-	maxlen *= 4;
+-
+-	len = screen_info.lfb_linelength;
+-	height = screen_info.lfb_height;
+-
+-	for (i = 0; i < height - font->height; i++) {
+-		dst = efi_earlycon_map(i*len, len);
+-		if (!dst)
+-			return;
+-
+-		src = efi_earlycon_map((i + font->height) * len, len);
+-		if (!src) {
+-			efi_earlycon_unmap(dst, len);
+-			return;
+-		}
+-
+-		memmove(dst, src, maxlen);
+-
+-		efi_earlycon_unmap(src, len);
+-		efi_earlycon_unmap(dst, len);
+-	}
+-}
+-
+ static void efi_earlycon_write_char(u32 *dst, unsigned char c, unsigned int h)
+ {
+ 	const u32 color_black = 0x00000000;
+@@ -146,12 +118,11 @@ static void
+ efi_earlycon_write(struct console *con, const char *str, unsigned int num)
+ {
+ 	struct screen_info *si;
+-	u32 cur_efi_x = efi_x;
+ 	unsigned int len;
+ 	const char *s;
+ 	void *dst;
+ 
+-	si = &screen_info;
++	si = &fbsi;
+ 	len = si->lfb_linelength;
+ 
+ 	while (num) {
+@@ -187,7 +158,6 @@ efi_earlycon_write(struct console *con, const char *str, unsigned int num)
+ 		str += count;
+ 
+ 		if (num > 0 && *s == '\n') {
+-			cur_efi_x = efi_x;
+ 			efi_x = 0;
+ 			efi_y += font->height;
+ 			str++;
+@@ -195,21 +165,18 @@ efi_earlycon_write(struct console *con, const char *str, unsigned int num)
+ 		}
+ 
+ 		if (efi_x + font->width > si->lfb_width) {
+-			cur_efi_x = efi_x;
+ 			efi_x = 0;
+ 			efi_y += font->height;
+ 		}
+ 
+-		if (efi_y + font->height > si->lfb_height) {
++		/* Wrap instead of scrolling, which is far too slow here */
++		if (efi_y + font->height > si->lfb_height)
++			efi_y = 96;
++		if (!efi_x) {
+ 			u32 i;
+ 
+-			efi_x_array[cur_line_y] = cur_efi_x;
+-			cur_line_y = (cur_line_y + 1) % max_line_y;
+-
+-			efi_y -= font->height;
+-			efi_earlycon_scroll_up();
+-
+-			for (i = 0; i < font->height; i++)
++			/* Keep a gap below the newest line */
++			for (i = 0; i < 2 * font->height; i++)
+ 				efi_earlycon_clear_scanline(efi_y + i);
+ 		}
+ 	}
+@@ -228,20 +195,19 @@ static int __init efi_earlycon_setup(struct earlycon_device *device,
+ {
+ 	struct screen_info *si;
+ 	u16 xres, yres;
+-	u32 i;
+ 
+ 	fb_wb = opt && !strcmp(opt, "ram");
+ 
+-	if (screen_info.orig_video_isVGA != VIDEO_TYPE_EFI) {
++	if (fbsi.orig_video_isVGA != VIDEO_TYPE_EFI) {
+ 		fb_probed = true;
+ 		return -ENODEV;
+ 	}
+ 
+-	fb_base = screen_info.lfb_base;
+-	if (screen_info.capabilities & VIDEO_CAPABILITY_64BIT_BASE)
+-		fb_base |= (u64)screen_info.ext_lfb_base << 32;
++	fb_base = fbsi.lfb_base;
++	if (fbsi.capabilities & VIDEO_CAPABILITY_64BIT_BASE)
++		fb_base |= (u64)fbsi.ext_lfb_base << 32;
+ 
+-	si = &screen_info;
++	si = &fbsi;
+ 	xres = si->lfb_width;
+ 	yres = si->lfb_height;
+ 
+@@ -252,21 +218,19 @@ static int __init efi_earlycon_setup(struct earlycon_device *device,
+ 	if (si->lfb_depth != 32)
+ 		return -ENODEV;
+ 
+-	font = get_default_font(xres, yres, NULL, NULL);
++	font = &font_ter_16x32;
+ 	if (!font)
+ 		return -ENODEV;
+ 
+ 	/* Fill the cache with maximum possible value of x coordinate */
+ 	memset32(efi_x_array, rounddown(xres, font->width), ARRAY_SIZE(efi_x_array));
+-	efi_y = rounddown(yres, font->height);
++	efi_y = 96;
+ 
+ 	/* Make sure we have cache for the x coordinate for the full screen */
+ 	max_line_y = efi_y / font->height + 1;
+ 	cur_line_y = 0;
+ 
+ 	efi_y -= font->height;
+-	for (i = 0; i < (yres - efi_y) / font->height; i++)
+-		efi_earlycon_scroll_up();
+ 
+ 	device->con->write = efi_earlycon_write;
+ 	earlycon_console = device->con;

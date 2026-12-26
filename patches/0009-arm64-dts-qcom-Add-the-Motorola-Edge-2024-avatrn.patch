@@ -1,0 +1,562 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kash Cotton <254971883+kashcotton@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 18:27:03 -0800
+Subject: [PATCH] arm64: dts: qcom: Add the Motorola Edge 2024 (avatrn)
+
+---
+ arch/arm64/boot/dts/qcom/Makefile             |   1 +
+ .../boot/dts/qcom/sm7435-motorola-avatrn.dts  | 536 ++++++++++++++++++
+ 2 files changed, 537 insertions(+)
+ create mode 100644 arch/arm64/boot/dts/qcom/sm7435-motorola-avatrn.dts
+
+diff --git a/arch/arm64/boot/dts/qcom/Makefile b/arch/arm64/boot/dts/qcom/Makefile
+index 8b5b821..58d27de 100644
+--- a/arch/arm64/boot/dts/qcom/Makefile
++++ b/arch/arm64/boot/dts/qcom/Makefile
+@@ -353,3 +353,4 @@ x1p42100-hp-omnibook-x14-el2-dtbs := x1p42100-hp-omnibook-x14.dtb x1-el2.dtbo
+ dtb-$(CONFIG_ARCH_QCOM)	+= x1p42100-hp-omnibook-x14.dtb x1p42100-hp-omnibook-x14-el2.dtb
+ x1p42100-lenovo-thinkbook-16-el2-dtbs	:= x1p42100-lenovo-thinkbook-16.dtb x1-el2.dtbo
+ dtb-$(CONFIG_ARCH_QCOM)	+= x1p42100-lenovo-thinkbook-16.dtb x1p42100-lenovo-thinkbook-16-el2.dtb
++dtb-$(CONFIG_ARCH_QCOM)	+= sm7435-motorola-avatrn.dtb
+diff --git a/arch/arm64/boot/dts/qcom/sm7435-motorola-avatrn.dts b/arch/arm64/boot/dts/qcom/sm7435-motorola-avatrn.dts
+new file mode 100644
+index 0000000..c73310c
+--- /dev/null
++++ b/arch/arm64/boot/dts/qcom/sm7435-motorola-avatrn.dts
+@@ -0,0 +1,536 @@
++// SPDX-License-Identifier: BSD-3-Clause
++/*
++ * Motorola Edge 2024 (avatrn, XT2405-1), SM7435 "parrot".
++ *
++ * Based on sm6450-sony-xperia-columbia-pdx246.dts,
++ * Copyright (c) 2026, Bruno Gregório <accounts@bruno.pw>
++ */
++
++/dts-v1/;
++
++#include <dt-bindings/gpio/gpio.h>
++#include <dt-bindings/input/input.h>
++#include <dt-bindings/pinctrl/qcom,pmic-gpio.h>
++#include <dt-bindings/regulator/qcom,rpmh-regulator.h>
++
++#define PMK8350_SID 0
++
++#include "sm6450.dtsi"
++#include "pm6450.dtsi"
++#include "pm6150l.dtsi"
++#include "pmk8350.dtsi"
++
++/delete-node/ &trust_ui_vm_mem;
++/delete-node/ &trust_ui_vm_qrtr_mem;
++/delete-node/ &trust_ui_vm_vblk0_ring_mem;
++/delete-node/ &trust_ui_vm_swiotlb_mem;
++
++/ {
++	model = "Motorola Edge 2024";
++	compatible = "motorola,avatrn", "qcom,sm7435", "qcom,sm6450";
++	chassis-type = "handset";
++
++	aliases {
++		serial0 = &uart3;
++	};
++
++	chosen {
++		/* The bootloader's command line is lost along with its device tree */
++		bootargs = "earlycon=efifb keep_bootcon console=tty0 loglevel=7 printk.devkmsg=on clk_ignore_unused pd_ignore_unused regulator_ignore_unused fw_devlink.sync_state=strict panic=20";
++	};
++
++	gpio-keys {
++		compatible = "gpio-keys";
++		pinctrl-names = "default";
++		pinctrl-0 = <&vol_up_n>;
++
++		key-volume-up {
++			label = "Volume Up";
++			linux,code = <KEY_VOLUMEUP>;
++			gpios = <&pm6450_gpios 1 GPIO_ACTIVE_LOW>;
++			debounce-interval = <15>;
++			wakeup-source;
++		};
++	};
++
++	ts_vddio: regulator-ts-vddio {
++		compatible = "regulator-fixed";
++		regulator-name = "ts_vddio";
++		regulator-min-microvolt = <1800000>;
++		regulator-max-microvolt = <1800000>;
++		gpio = <&tlmm 126 GPIO_ACTIVE_HIGH>;
++		enable-active-high;
++	};
++
++	reserved-memory {
++		mmi_annotate_mem: mmi-annotate@adfff000 {
++			reg = <0x0 0xadfff000 0x0 0x1000>;
++			no-map;
++		};
++
++		/* Same as in Android, so its /sys/fs/pstore shows the log of a crash here */
++		ramoops@ae000000 {
++			compatible = "ramoops";
++			reg = <0x0 0xae000000 0x0 0x60000>;
++			console-size = <0x40000>;
++			record-size = <0x20000>;
++			no-map;
++		};
++
++		cont_splash_mem: splash@b8000000 {
++			reg = <0x0 0xb8000000 0x0 0x2b00000>;
++			/* Still on screen when the SMMU comes up */
++			iommu-addresses = <&mdss 0x0 0xb8000000 0x0 0x2b00000>;
++			no-map;
++		};
++	};
++};
++
++/* The 8 GB model. The bootloader would fill this in, but only in its own tree. */
++&{/memory@80000000} {
++	reg = <0x0 0x80000000 0x0 0x68e00000>,
++	      <0x0 0xf0900000 0x0 0x0f700000>,
++	      <0x8 0x00000000 0x0 0x3fc00000>,
++	      <0x8 0x40000000 0x0 0x7b300000>,
++	      <0x8 0xbb900000 0x0 0x01e00000>,
++	      <0x8 0xc0000000 0x0 0xc0000000>;
++};
++
++&pm6450_gpios {
++	vol_up_n: vol-up-n-state {
++		pins = "gpio1";
++		function = "normal";
++		power-source = <0>;
++		bias-pull-up;
++		input-enable;
++	};
++};
++
++&pon_resin {
++	linux,code = <KEY_VOLUMEDOWN>;
++
++	status = "okay";
++};
++
++/* Role switching needs the ADSP, which isn't running yet */
++&usb_1 {
++	dr_mode = "peripheral";
++	/delete-property/ usb-role-switch;
++
++	status = "okay";
++};
++
++&apps_rsc {
++	regulators-0 {
++		compatible = "qcom,pm6450-rpmh-regulators";
++		qcom,pmic-id = "b";
++
++		pm6450_s6: smps6 {
++			regulator-min-microvolt = <1052000>;
++			regulator-max-microvolt = <1170000>;
++		};
++
++		pm6450_s7: smps7 {
++			regulator-min-microvolt = <972000>;
++			regulator-max-microvolt = <1174000>;
++		};
++
++		pm6450_s8: smps8 {
++			regulator-min-microvolt = <1272000>;
++			regulator-max-microvolt = <1654000>;
++		};
++
++		pm6450_s9: smps9 {
++			regulator-min-microvolt = <2208000>;
++			regulator-max-microvolt = <2208000>;
++		};
++
++		pm6450_l1: ldo1 {
++			regulator-min-microvolt = <504000>;
++			regulator-max-microvolt = <650000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++
++		pm6450_l3: ldo3 {
++			regulator-min-microvolt = <904000>;
++			regulator-max-microvolt = <970000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++
++		pm6450_l4: ldo4 {
++			regulator-min-microvolt = <530000>;
++			regulator-max-microvolt = <864000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++
++		pm6450_l5: ldo5 {
++			regulator-min-microvolt = <880000>;
++			regulator-max-microvolt = <920000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++
++		pm6450_l6: ldo6 {
++			regulator-min-microvolt = <751000>;
++			regulator-max-microvolt = <824000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++
++		pm6450_l7: ldo7 {
++			regulator-min-microvolt = <912000>;
++			regulator-max-microvolt = <920000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++
++		pm6450_l10: ldo10 {
++			regulator-min-microvolt = <824000>;
++			regulator-max-microvolt = <950000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++
++		pm6450_l11: ldo11 {
++			regulator-min-microvolt = <348000>;
++			regulator-max-microvolt = <888000>;
++		};
++
++		pm6450_l12: ldo12 {
++			regulator-min-microvolt = <1080000>;
++			regulator-max-microvolt = <1240000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++
++		pm6450_l13: ldo13 {
++			regulator-min-microvolt = <1200000>;
++			regulator-max-microvolt = <1304000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++
++		pm6450_l14: ldo14 {
++			regulator-min-microvolt = <1304000>;
++			regulator-max-microvolt = <1304000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++
++		pm6450_l16: ldo16 {
++			regulator-min-microvolt = <1200000>;
++			regulator-max-microvolt = <1260000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++
++		pm6450_l18: ldo18 {
++			regulator-min-microvolt = <1504000>;
++			regulator-max-microvolt = <2000000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++
++		pm6450_l19: ldo19 {
++			regulator-min-microvolt = <1800000>;
++			regulator-max-microvolt = <1980000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++
++		pm6450_l20: ldo20 {
++			regulator-min-microvolt = <1700000>;
++			regulator-max-microvolt = <1900000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++
++		pm6450_l21: ldo21 {
++			regulator-min-microvolt = <1800000>;
++			regulator-max-microvolt = <1950000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++
++		pm6450_l22: ldo22 {
++			regulator-min-microvolt = <1800000>;
++			regulator-max-microvolt = <2000000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++
++		pm6450_l23: ldo23 {
++			regulator-min-microvolt = <1800000>;
++			regulator-max-microvolt = <1950000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++
++		pm6450_l24: ldo24 {
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++
++		pm6450_l25: ldo25 {
++			regulator-min-microvolt = <3072000>;
++			regulator-max-microvolt = <3544000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++
++		pm6450_l26: ldo26 {
++			regulator-min-microvolt = <1620000>;
++			regulator-max-microvolt = <3300000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++
++		pm6450_l27: ldo27 {
++			regulator-min-microvolt = <1620000>;
++			regulator-max-microvolt = <3300000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++
++		pm6450_l28: ldo28 {
++			regulator-min-microvolt = <3000000>;
++			regulator-max-microvolt = <3544000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++	};
++
++	regulators-1 {
++		compatible = "qcom,pm6150l-rpmh-regulators";
++		qcom,pmic-id = "e";
++
++		pm6150l_s8: smps8 {
++			regulator-min-microvolt = <1872000>;
++			regulator-max-microvolt = <2040000>;
++		};
++
++		pm6150l_l1: ldo1 {
++			regulator-min-microvolt = <1800000>;
++			regulator-max-microvolt = <1980000>;
++		};
++
++		pm6150l_l4: ldo4 {
++			regulator-min-microvolt = <3000000>;
++			regulator-max-microvolt = <3300000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++
++		pm6150l_l5: ldo5 {
++			regulator-min-microvolt = <1504000>;
++			regulator-max-microvolt = <3544000>;
++		};
++
++		pm6150l_l6: ldo6 {
++			regulator-min-microvolt = <1800000>;
++			regulator-max-microvolt = <2960000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++
++		pm6150l_l7: ldo7 {
++			regulator-min-microvolt = <3000000>;
++			regulator-max-microvolt = <3544000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++
++		pm6150l_l8: ldo8 {
++			regulator-min-microvolt = <1620000>;
++			regulator-max-microvolt = <2000000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++
++		pm6150l_l9: ldo9 {
++			regulator-min-microvolt = <2700000>;
++			regulator-max-microvolt = <2960000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++
++		pm6150l_l10: ldo10 {
++			regulator-min-microvolt = <3300000>;
++			regulator-max-microvolt = <3400000>;
++		};
++
++		pm6150l_l11: ldo11 {
++			regulator-min-microvolt = <3300000>;
++			regulator-max-microvolt = <3400000>;
++		};
++
++		pm6150l_bob: bob {
++			regulator-min-microvolt = <3008000>;
++			regulator-max-microvolt = <3960000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_AUTO>;
++		};
++	};
++};
++
++&apps_rsc {
++	regulators-2 {
++		compatible = "qcom,pm8350b-rpmh-regulators";
++		qcom,pmic-id = "d";
++
++		pm8350b_l1: ldo1 {
++			regulator-min-microvolt = <1248000>;
++			regulator-max-microvolt = <1296000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++	};
++};
++
++&mdss {
++	memory-region = <&cont_splash_mem>;
++
++	status = "okay";
++};
++
++&mdss_dsi0 {
++	vdda-supply = <&pm6450_l16>;
++
++	status = "okay";
++
++	panel@0 {
++		compatible = "tianma,vtdr6115-655";
++		reg = <0>;
++
++		reset-gpios = <&tlmm 98 GPIO_ACTIVE_LOW>;
++
++		vddio-supply = <&pm6150l_l1>;
++		vci-supply = <&pm6150l_l4>;
++		dvdd-supply = <&pm8350b_l1>;
++
++		pinctrl-0 = <&panel_reset_active>;
++		pinctrl-names = "default";
++
++		port {
++			panel_in: endpoint {
++				remote-endpoint = <&mdss_dsi0_out>;
++			};
++		};
++	};
++};
++
++&mdss_dsi0_out {
++	data-lanes = <0 1 2 3>;
++	remote-endpoint = <&panel_in>;
++};
++
++&mdss_dsi0_phy {
++	vdds-supply = <&pm6450_l5>;
++
++	status = "okay";
++};
++
++&pon_pwrkey {
++	status = "okay";
++};
++
++&qupv3_id_0 {
++	status = "okay";
++};
++
++&qupv3_id_1 {
++	status = "okay";
++
++	spi9: spi@a8c000 {
++		compatible = "qcom,geni-spi";
++		reg = <0x0 0x00a8c000 0x0 0x4000>;
++		clocks = <&gcc GCC_QUPV3_WRAP1_S3_CLK>;
++		clock-names = "se";
++		interrupts = <GIC_SPI 356 IRQ_TYPE_LEVEL_HIGH>;
++		interconnects = <&clk_virt MASTER_QUP_CORE_1 QCOM_ICC_TAG_ALWAYS
++				 &clk_virt SLAVE_QUP_CORE_1 QCOM_ICC_TAG_ALWAYS>,
++				<&gem_noc MASTER_APPSS_PROC QCOM_ICC_TAG_ACTIVE_ONLY
++				 &cnoc2 SLAVE_QUP_1 QCOM_ICC_TAG_ACTIVE_ONLY>,
++				<&aggre2_noc MASTER_QUP_1 QCOM_ICC_TAG_ALWAYS
++				 &mc_virt SLAVE_EBI1 QCOM_ICC_TAG_ALWAYS>;
++		interconnect-names = "qup-core", "qup-config", "qup-memory";
++		pinctrl-0 = <&qup_spi9_default>;
++		pinctrl-names = "default";
++		#address-cells = <1>;
++		#size-cells = <0>;
++
++		touchscreen@0 {
++			compatible = "goodix,gt9916";
++			reg = <0>;
++			spi-max-frequency = <9600000>;
++
++			interrupts-extended = <&tlmm 65 IRQ_TYPE_LEVEL_LOW>;
++			reset-gpios = <&tlmm 64 GPIO_ACTIVE_LOW>;
++
++			avdd-supply = <&pm6450_l28>;
++			vddio-supply = <&ts_vddio>;
++
++			pinctrl-0 = <&ts_default>;
++			pinctrl-names = "default";
++
++			touchscreen-size-x = <17280>;
++			touchscreen-size-y = <38400>;
++		};
++	};
++};
++
++&uart3 {
++	status = "okay";
++};
++
++&ufs_mem_hc {
++	reset-gpios = <&tlmm 141 GPIO_ACTIVE_LOW>;
++
++	vcc-supply = <&pm6450_l24>;
++	vcc-max-microamp = <1200000>;
++	vccq-supply = <&pm6450_l13>;
++	vccq-max-microamp = <1200000>;
++	vccq2-supply = <&pm6450_l19>;
++	vccq2-max-microamp = <750000>;
++
++	status = "disabled";	/* see README.md */
++};
++
++&ufs_mem_phy {
++	vdda-phy-supply = <&pm6450_l5>;
++	vdda-pll-supply = <&pm6450_l16>;
++
++	status = "disabled";	/* see README.md */
++};
++
++&usb_1_hsphy {
++	vdda-pll-supply = <&pm6450_l5>;
++	vdda18-supply = <&pm6450_l23>;
++	vdda33-supply = <&pm6450_l25>;
++
++	qcom,hs-disconnect-bp = <630>;
++	qcom,squelch-detector-bp = <(-530)>;
++	qcom,hs-amplitude-bp = <650>;
++	qcom,pre-emphasis-duration-bp = <20000>;
++	qcom,pre-emphasis-amplitude-bp = <30000>;
++	qcom,hs-output-impedance-micro-ohms = <2600000>;
++
++	status = "okay";
++};
++
++/*
++ * These belong to the secure world. Even reading their direction, which gpiolib
++ * does for every pin at probe, resets the phone.
++ */
++&tlmm {
++	gpio-reserved-ranges = <0 4>, <18 4>, <38 1>;
++
++	panel_reset_active: panel-reset-active-state {
++		pins = "gpio98";
++		function = "gpio";
++		drive-strength = <8>;
++		bias-disable;
++	};
++
++	/* MISO, MOSI, CLK, CS */
++	qup_spi9_default: qup-spi9-default-state {
++		pins = "gpio10", "gpio11", "gpio12", "gpio13";
++		function = "qup1_se3";
++		drive-strength = <6>;
++		bias-disable;
++	};
++
++	ts_default: ts-default-state {
++		pins = "gpio64", "gpio65";
++		function = "gpio";
++		drive-strength = <8>;
++		bias-pull-up;
++	};
++};
++
++&gpu {
++	status = "okay";
++};
++
++/* Signed by Motorola, so it has to come from the phone */
++&gpu_zap_shader {
++	firmware-name = "a710_zap.mdt";
++};
++
++&camcc {
++	status = "disabled";
++};
