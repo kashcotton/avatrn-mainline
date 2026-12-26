@@ -1,14 +1,29 @@
-# Mainline Linux on the Motorola Edge 2024
+# avatrn-mainline
 
-This is a port of mainline Linux to the Motorola Edge 2024 (codename `avatrn`, model XT2405,
-Snapdragon 7s Gen 2). The goal is to run a normal Linux distro with whatever mobile desktop you
-like, without Android underneath.
+Mainline Linux for the Motorola Edge 2024 (`avatrn`, Snapdragon 7s Gen 2).
 
-It's early. Right now it only runs from RAM: you boot it with `fastboot boot`, nothing is written
-to the phone, and holding the power button takes you back to Android. You can't install it yet
-and you can't use it as a phone.
+This repository contains the kernel patches, device tree and build scripts needed to run a standard
+Linux distribution on the phone. The port is experimental. It boots from RAM with `fastboot boot`
+and does not support installation to internal storage.
 
-<img src="docs/ztos.png" width="240" alt="ztOS running on the phone">
+<p align="center">
+  <img src="docs/ztos.png" width="260" alt="ztOS on the Motorola Edge 2024">
+</p>
+
+## Contents
+
+- [Disclaimer](#disclaimer)
+- [Hardware support](#hardware-support)
+- [Requirements](#requirements)
+- [Building and booting](#building-and-booting)
+- [Desktop environments](#desktop-environments)
+- [Repository layout](#repository-layout)
+- [Contributing](#contributing)
+- [Support the project](#support-the-project)
+- [Credits](#credits)
+- [License](#license)
+
+## Disclaimer
 
 ```c
 #include <std_disclaimer.h>
@@ -24,85 +39,126 @@ and you can't use it as a phone.
  */
 ```
 
-## What works
+## Hardware support
 
-| | |
+Tested on the XT2405-1 with 8 GB of RAM. Other variants are untested.
+
+| Component | Status | Notes |
+|---|---|---|
+| Display | Working | 1080x2400 at 144 Hz, adjustable brightness |
+| Touchscreen | Working | Multi-touch |
+| GPU | Working | Adreno 710, OpenGL ES 3.2, requires Mesa 26.3 or newer |
+| USB | Working | Serial console and networking |
+| Internal storage | Disabled | Turned off in the device tree to protect existing data |
+| Wi-Fi | In progress | WCN6750 |
+| Bluetooth | Not working | WCN6750 |
+| Audio | Not working | |
+| Calls, SMS, mobile data | Not working | |
+| Battery and charging | Not working | |
+| Cameras | Not working | |
+| Sensors, fingerprint, NFC | Not working | |
+
+Technical details are in [docs/hardware.md](docs/hardware.md).
+
+## Requirements
+
+**Phone**
+
+- Unlocked bootloader. Unlocking it erases all data on the phone.
+- Android with root access over ADB, used once to copy the firmware.
+
+**Computer**
+
+- Linux or macOS
+- Docker, `adb`, `fastboot`, `curl` and Python 3
+- 10 GB of free disk space, or 25 GB to build ztOS as well
+
+## Building and booting
+
+> [!WARNING]
+> Do not flash the boot image. It has only been tested with `fastboot boot`.
+
+1. Clone the repository and download the kernel source and base patches:
+
+   ```sh
+   git clone https://github.com/kashcotton/avatrn-mainline.git
+   cd avatrn-mainline
+   ./scripts/fetch.sh
+   ```
+
+2. Connect the phone while it is running Android and copy its firmware:
+
+   ```sh
+   ./scripts/firmware.sh
+   ```
+
+3. Build the boot image, which is written to `build/avatrn-boot.img`:
+
+   ```sh
+   ./scripts/build.sh
+   ```
+
+4. Boot the image from RAM:
+
+   ```sh
+   ./scripts/boot.sh
+   ```
+
+A green bar appears at the top of the screen, followed by the kernel log. A shell is then available
+on the USB serial port:
+
+| Computer | Port |
 |---|---|
-| Display | Yes, 1080x2400 at 144 Hz, with brightness |
-| Touchscreen | Yes, with multi-touch |
-| GPU | Yes, OpenGL ES 3.2 with Mesa 26.3 or newer |
-| USB | Yes, serial console and network to a computer |
-| Internal storage | Works, but turned off for now so that nothing can damage your data |
-| Wi-Fi, Bluetooth | No |
-| Sound | No |
-| Calls, SMS, mobile data | No |
-| Battery level, charging control | No |
-| Cameras, sensors, fingerprint, NFC | No |
+| Linux | `/dev/ttyACM0` |
+| macOS | `/dev/cu.usbmodemavatrn01` |
 
-I only have the 8 GB XT2405-1, so that's the only one it has been tested on.
+The phone restarts into Android after 10 minutes. To stop this, run `touch /run/hold` in the shell.
+To return to Android at any time, hold the power button until the phone restarts.
 
-## Desktops
+## Desktop environments
 
-The kernel doesn't care what runs on top of it. [ztOS](desktops/ztos), which looks like Windows
-Phone, is the only one I've set up so far. I'd like to get postmarketOS going next, since that
-brings Plasma Mobile, Phosh and GNOME Mobile. `scripts/load-rootfs.sh` should start any arm64
-root filesystem that uses systemd.
+| Environment | Status |
+|---|---|
+| [ztOS](desktops/ztos) | Working |
+| postmarketOS (Plasma Mobile, Phosh, GNOME Mobile) | Planned |
 
-Ubuntu Touch is a different story. It normally uses the Android kernel, so most of this wouldn't
-help.
+`scripts/load-rootfs.sh` copies a root filesystem to the phone's RAM and starts it. It accepts an
+EROFS image of an arm64 distribution that uses systemd. Changes made while it is running are lost
+on reboot.
 
-## Trying it
+Ubuntu Touch ports normally use the Android kernel, so it is not supported here.
 
-You need:
+## Repository layout
 
-- an unlocked bootloader (unlocking erases the phone)
-- Android with root over adb, only once, to copy the GPU firmware
-- Linux or macOS with Docker, `adb`, `fastboot`, `curl` and Python 3
-- about 10 GB of disk space, or 25 GB with ztOS
+| Path | Contents |
+|---|---|
+| `patches/` | Kernel patches for Linux 6.18.55, applied after the SM6450 base patches |
+| `config/` | Kernel options, merged with the postmarketOS SM6450 configuration |
+| `boot/` | Boot shim, image packer and initramfs scripts |
+| `scripts/` | Download, build and boot scripts |
+| `desktops/` | Root filesystem builds |
+| `tools/` | Serial console helper |
+| `docs/` | Hardware documentation |
 
-Then:
+## Contributing
 
-    ./scripts/fetch.sh       # download the kernel and patches
-    ./scripts/firmware.sh    # copy the GPU firmware from the phone
-    ./scripts/build.sh       # build build/avatrn-boot.img
-    ./scripts/boot.sh        # boot it, without flashing
+Bug reports, test results from other variants and pull requests are welcome. Please include the
+model number and the kernel log (`dmesg`) when reporting a problem.
 
-You should see a green bar, then kernel messages. After that there's a shell on the USB serial
-port (`/dev/ttyACM0` on Linux, `/dev/cu.usbmodemavatrn01` on macOS). It goes back to Android after
-10 minutes unless you run `touch /run/hold`.
+## Support the project
 
-For a desktop, continue with [desktops/ztos](desktops/ztos).
-
-**Don't flash this.** There's no reason to, and I haven't tested what happens. If something goes
-wrong with a RAM boot, hold power until the phone restarts. You do all of this at your own risk.
-
-## What's in here
-
-- `patches/` kernel patches, on top of 6.18.55 and the SM6450 patches from the Xperia 10 VI port
-- `boot/` the small loader and initramfs
-- `config/` kernel options on top of the postmarketOS config
-- `desktops/` root filesystems
-- `docs/hardware.md` notes about the hardware
-
-## Help wanted
-
-Wi-Fi is next, then sound. If you have this phone and want to help, or you've tried it on another
-model, open an issue.
-
-## Support
-
-If this is useful to you, you can support it through
-[GitHub Sponsors](https://github.com/sponsors/kashcotton) or
-[Ko-fi](https://ko-fi.com/kashcotton).
+- [GitHub Sponsors](https://github.com/sponsors/kashcotton)
+- [Ko-fi](https://ko-fi.com/kashcotton)
 
 ## Credits
 
-Most of the SoC support comes from Bruno Gregório's
-[Xperia 10 VI port](https://github.com/bruno-gregorio/nura-xperia-10-vi), which uses nearly the
-same chip. This wouldn't exist without it. Thanks also to the ztOS, postmarketOS, Mesa freedreno
-and Linux MSM people.
+- Bruno Gregório, for the [Sony Xperia 10 VI port](https://github.com/bruno-gregorio/nura-xperia-10-vi)
+  that provides most of the SoC support
+- [ztOS](https://github.com/Zerone-Laboratories/ztOS)
+- [postmarketOS](https://postmarketos.org)
+- The Mesa freedreno and Linux MSM developers
 
 ## License
 
-GPL-2.0, except where a file says otherwise. The firmware belongs to Motorola and Qualcomm and
-isn't included.
+GPL-2.0, unless a file states otherwise. See [LICENSE](LICENSE). Firmware is the property of
+Motorola and Qualcomm and is not distributed in this repository.
