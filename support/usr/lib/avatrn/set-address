@@ -1,0 +1,18 @@
+#!/bin/sh
+# set-address wlan0|hci0: use an address made from the SoC serial number
+serial=/sys/devices/soc0/serial_number
+[ -s $serial ] || exit 1
+address=02$({ [ "$1" = hci0 ] && echo bluetooth; cat $serial; } | sha256sum | cut -c1-10 | sed 's/../:&/g')
+case $1 in
+wlan0)
+	ip link set wlan0 address "$address"
+	;;
+hci0)
+	# It takes a second or two before the chip accepts one
+	for i in 1 2 3 4 5 6 7 8 9 10; do
+		btmgmt --index 0 public-addr "$address" < /dev/null | grep -q complete && exit
+		sleep 1
+	done
+	exit 1
+	;;
+esac

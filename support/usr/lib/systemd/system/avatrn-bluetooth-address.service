@@ -1,0 +1,6 @@
+[Unit]
+Description=Set the Bluetooth address
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/avatrn/set-address hci0

@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kash Cotton <254971883+kashcotton@users.noreply.github.com>
-Date: Fri, 25 Dec 2026 18:42:20 -0800
+Date: Fri, 25 Dec 2026 19:54:12 -0800
 Subject: [PATCH] arm64: dts: qcom: Add the Motorola Edge 2024 (avatrn)
 
 ---
  arch/arm64/boot/dts/qcom/Makefile             |   1 +
- .../boot/dts/qcom/sm7435-motorola-avatrn.dts  | 596 ++++++++++++++++++
- 2 files changed, 597 insertions(+)
+ .../boot/dts/qcom/sm7435-motorola-avatrn.dts  | 878 ++++++++++++++++++
+ 2 files changed, 879 insertions(+)
  create mode 100644 arch/arm64/boot/dts/qcom/sm7435-motorola-avatrn.dts
 
 diff --git a/arch/arm64/boot/dts/qcom/Makefile b/arch/arm64/boot/dts/qcom/Makefile
@@ -20,10 +20,10 @@ index 8b5b821..58d27de 100644
 +dtb-$(CONFIG_ARCH_QCOM)	+= sm7435-motorola-avatrn.dtb
 diff --git a/arch/arm64/boot/dts/qcom/sm7435-motorola-avatrn.dts b/arch/arm64/boot/dts/qcom/sm7435-motorola-avatrn.dts
 new file mode 100644
-index 0000000..e4a2041
+index 0000000..2212ad5
 --- /dev/null
 +++ b/arch/arm64/boot/dts/qcom/sm7435-motorola-avatrn.dts
-@@ -0,0 +1,596 @@
+@@ -0,0 +1,878 @@
 +// SPDX-License-Identifier: BSD-3-Clause
 +/*
 + * Motorola Edge 2024 (avatrn, XT2405-1), SM7435 "parrot".
@@ -34,16 +34,20 @@ index 0000000..e4a2041
 +
 +/dts-v1/;
 +
++#include <dt-bindings/firmware/qcom,scm.h>
 +#include <dt-bindings/gpio/gpio.h>
 +#include <dt-bindings/input/input.h>
++#include <dt-bindings/leds/common.h>
 +#include <dt-bindings/pinctrl/qcom,pmic-gpio.h>
 +#include <dt-bindings/regulator/qcom,rpmh-regulator.h>
++#include <dt-bindings/sound/qcom,q6dsp-lpass-ports.h>
 +
 +#define PMK8350_SID 0
 +
 +#include "sm6450.dtsi"
 +#include "pm6450.dtsi"
 +#include "pm6150l.dtsi"
++#include "pm8350b.dtsi"
 +#include "pmk8350.dtsi"
 +
 +/delete-node/ &trust_ui_vm_mem;
@@ -58,6 +62,7 @@ index 0000000..e4a2041
 +
 +	aliases {
 +		serial0 = &uart3;
++		serial1 = &uart11;
 +	};
 +
 +	chosen {
@@ -88,6 +93,101 @@ index 0000000..e4a2041
 +		enable-active-high;
 +	};
 +
++	wcd937x: audio-codec {
++		compatible = "qcom,wcd9370-codec";
++
++		pinctrl-0 = <&wcd_default>;
++		pinctrl-names = "default";
++
++		reset-gpios = <&tlmm 102 GPIO_ACTIVE_LOW>;
++
++		vdd-buck-supply = <&pm6450_l20>;
++		vdd-rxtx-supply = <&pm6450_l21>;
++		vdd-px-supply = <&pm6450_l21>;
++		vdd-mic-bias-supply = <&pm6150l_bob>;
++
++		qcom,micbias1-microvolt = <1800000>;
++		qcom,micbias2-microvolt = <1800000>;
++		qcom,micbias3-microvolt = <1800000>;
++		qcom,micbias4-microvolt = <1800000>;
++
++		qcom,mbhc-buttons-vthreshold-microvolt = <75000 150000 237000 500000
++							  500000 500000 500000 500000>;
++
++		qcom,rx-device = <&wcd937x_rx>;
++		qcom,tx-device = <&wcd937x_tx>;
++
++		#sound-dai-cells = <1>;
++	};
++
++	pmic-glink {
++		compatible = "qcom,sm6450-pmic-glink", "qcom,pmic-glink";
++	};
++
++	sound {
++		compatible = "qcom,sm6450-sndcard", "qcom,sm8450-sndcard";
++		model = "Motorola-Edge-2024";
++
++		pinctrl-0 = <&i2s1_active>;
++		pinctrl-names = "default";
++
++		audio-routing = "IN1_HPHL", "HPHL_OUT",
++				"IN2_HPHR", "HPHR_OUT",
++				"AMIC1", "MIC BIAS1",
++				"AMIC2", "MIC BIAS2",
++				"AMIC3", "MIC BIAS3",
++				"TX SWR_INPUT0", "ADC1_OUTPUT",
++				"TX SWR_INPUT4", "ADC2_OUTPUT";
++
++		speaker-dai-link {
++			link-name = "Speaker Playback";
++
++			codec {
++				sound-dai = <&amp_top>, <&amp_bottom>;
++			};
++
++			cpu {
++				sound-dai = <&q6apmbedai QUINARY_MI2S_RX>;
++			};
++
++			platform {
++				sound-dai = <&q6apm>;
++			};
++		};
++
++		wcd-playback-dai-link {
++			link-name = "WCD Playback";
++
++			codec {
++				sound-dai = <&wcd937x 0>, <&swr1 0>, <&rxmacro 0>;
++			};
++
++			cpu {
++				sound-dai = <&q6apmbedai RX_CODEC_DMA_RX_0>;
++			};
++
++			platform {
++				sound-dai = <&q6apm>;
++			};
++		};
++
++		wcd-capture-dai-link {
++			link-name = "WCD Capture";
++
++			codec {
++				sound-dai = <&wcd937x 1>, <&swr2 0>, <&txmacro 0>;
++			};
++
++			cpu {
++				sound-dai = <&q6apmbedai TX_CODEC_DMA_TX_3>;
++			};
++
++			platform {
++				sound-dai = <&q6apm>;
++			};
++		};
++	};
++
 +	reserved-memory {
 +		mmi_annotate_mem: mmi-annotate@adfff000 {
 +			reg = <0x0 0xadfff000 0x0 0x1000>;
@@ -101,6 +201,19 @@ index 0000000..e4a2041
 +			console-size = <0x40000>;
 +			record-size = <0x20000>;
 +			no-map;
++		};
++
++		/* The modem reads and writes its storage through this, Android allocates it too */
++		rmtfs_mem: rmtfs {
++			compatible = "qcom,rmtfs-mem";
++			size = <0x0 0x282000>;
++			alignment = <0x0 0x1000>;
++			alloc-ranges = <0x0 0x80000000 0x0 0x80000000>;
++			no-map;
++
++			qcom,client-id = <1>;
++			qcom,vmid = <QCOM_SCM_VMID_MSS_MSA>;
++			qcom,use-guard-pages;
 +		};
 +
 +		cont_splash_mem: splash@b8000000 {
@@ -393,6 +506,39 @@ index 0000000..e4a2041
 +	};
 +};
 +
++&i2c2 {
++	status = "okay";
++
++	/* The top speaker is also the earpiece */
++	amp_top: audio-codec@34 {
++		compatible = "awinic,aw88261";
++		reg = <0x34>;
++		awinic,audio-channel = <0>;
++		sound-name-prefix = "Top";
++		#sound-dai-cells = <0>;
++	};
++
++	amp_bottom: audio-codec@35 {
++		compatible = "awinic,aw88261";
++		reg = <0x35>;
++		awinic,audio-channel = <1>;
++		sound-name-prefix = "Bottom";
++		#sound-dai-cells = <0>;
++	};
++};
++
++&ipa {
++	firmware-name = "ipa_fws.mdt";
++	memory-region = <&pil_ipa_fw_mem>;
++	qcom,gsi-loader = "self";
++
++	status = "okay";
++};
++
++&lpass_tlmm {
++	status = "okay";
++};
++
 +&mdss {
 +	memory-region = <&cont_splash_mem>;
 +
@@ -440,6 +586,17 @@ index 0000000..e4a2041
 +	status = "okay";
 +};
 +
++&q6apmbedai {
++	#address-cells = <1>;
++	#size-cells = <0>;
++
++	dai@127 {
++		reg = <QUINARY_MI2S_RX>;
++		clocks = <&q6prmcc LPASS_CLK_ID_SPEAKER_I2S_IBIT LPASS_CLK_ATTRIBUTE_COUPLE_NO>;
++		clock-names = "bclk";
++	};
++};
++
 +&qupv3_id_0 {
 +	status = "okay";
 +};
@@ -483,6 +640,44 @@ index 0000000..e4a2041
 +			touchscreen-size-y = <38400>;
 +		};
 +	};
++};
++
++&pm6150l_flash {
++	status = "okay";
++
++	/* Android uses up to 1.2 A for photos and 300 mA for the flashlight */
++	led-0 {
++		function = LED_FUNCTION_FLASH;
++		color = <LED_COLOR_ID_WHITE>;
++		led-sources = <1>;
++		led-max-microamp = <300000>;
++		flash-max-microamp = <1200000>;
++		flash-max-timeout-us = <500000>;
++	};
++};
++
++&pm8350b {
++	haptics@f000 {
++		compatible = "qcom,pm8350b-haptics";
++		reg = <0xf000>, <0xf100>, <0xf200>;
++		nvmem = <&pmk8350_sdam_46>;
++		nvmem-names = "sdam";
++		qcom,vmax-millivolt = <2600>;
++		qcom,lra-period-us = <4255>;
++		qcom,brake-pattern = [ff 3f 1f];
++	};
++};
++
++&remoteproc_adsp {
++	firmware-name = "adsp.mdt";
++
++	status = "okay";
++};
++
++&remoteproc_mpss {
++	firmware-name = "modem.mdt";
++
++	status = "okay";
 +};
 +
 +/* ath11k starts it, so it can't start by itself like on other SM6450 phones */
@@ -536,6 +731,71 @@ index 0000000..e4a2041
 +		qcom,rproc = <&remoteproc_wpss>;
 +		qcom,smem-states = <&wlan_smp2p_out 0>;
 +		qcom,smem-state-names = "wlan-smp2p-out";
++	};
++};
++
++&rxmacro {
++	status = "okay";
++};
++
++&swr1 {
++	status = "okay";
++
++	wcd937x_rx: codec@0,4 {
++		compatible = "sdw20217010a00";
++		reg = <0 4>;
++		qcom,rx-port-mapping = <1 2 3 4 5>;
++		/* hph_l, hph_r, clsh, comp_l, comp_r, lo, dsd_r, dsd_l */
++		qcom,rx-channel-mapping = /bits/ 8 <1 2 1 1 2 1 1 2>;
++	};
++};
++
++&swr2 {
++	/* ADC2 is alone on port 2 and needs the same sample interval as ADC1 */
++	qcom,ports-sinterval-low = /bits/ 8 <0x01 0x01 0x03>;
++
++	status = "okay";
++
++	wcd937x_tx: codec@0,3 {
++		compatible = "sdw20217010a00";
++		reg = <0 3>;
++		/* ADC1, ADC2 and 3, DMIC0-3 and MBHC, DMIC4-7 */
++		qcom,tx-port-mapping = <1 2 3 3>;
++		/* adc1-3, mic0, dmic1, mbhc, dmic2-7 */
++		qcom,tx-channel-mapping = /bits/ 8 <1 1 1 1 2 3 3 4 1 2 3 4>;
++	};
++};
++
++&txmacro {
++	status = "okay";
++};
++
++&vamacro {
++	status = "okay";
++};
++
++&uart11 {
++	status = "okay";
++
++	bluetooth {
++		compatible = "qcom,wcn6750-bt";
++
++		pinctrl-0 = <&bt_default>;
++		pinctrl-names = "default";
++
++		enable-gpios = <&tlmm 35 GPIO_ACTIVE_HIGH>;
++		swctrl-gpios = <&tlmm 61 GPIO_ACTIVE_HIGH>;
++
++		vddio-supply = <&pm6450_l22>;
++		vddaon-supply = <&pm6450_s7>;
++		vddbtcxmx-supply = <&pm6450_s7>;
++		vddrfacmn-supply = <&pm6450_s7>;
++		vddrfa0p8-supply = <&pm6450_s7>;
++		vddrfa1p7-supply = <&pm6150l_s8>;
++		vddrfa1p2-supply = <&pm6450_s8>;
++		vddrfa2p2-supply = <&pm6450_s9>;
++
++		max-speed = <3200000>;
 +	};
 +};
 +
@@ -597,6 +857,28 @@ index 0000000..e4a2041
 +		pins = "gpio10", "gpio11", "gpio12", "gpio13";
 +		function = "qup1_se3";
 +		drive-strength = <6>;
++		bias-disable;
++	};
++
++	bt_default: bt-default-state {
++		enable-pins {
++			pins = "gpio35";
++			function = "gpio";
++			drive-strength = <2>;
++			bias-disable;
++		};
++
++		swctrl-pins {
++			pins = "gpio61";
++			function = "gpio";
++			bias-pull-down;
++		};
++	};
++
++	wcd_default: wcd-default-state {
++		pins = "gpio102";
++		function = "gpio";
++		drive-strength = <16>;
 +		bias-disable;
 +	};
 +

@@ -1,0 +1,38 @@
+diff --git a/src/iio-sensor-proxy.c b/src/iio-sensor-proxy.c
+index 9c7e8cd..48f5387 100644
+--- a/src/iio-sensor-proxy.c
++++ b/src/iio-sensor-proxy.c
+@@ -29,6 +29,7 @@
+ #define SENSOR_PROXY_DBUS_NAME          "net.hadess.SensorProxy"
+ #define SENSOR_PROXY_DBUS_PATH          "/net/hadess/SensorProxy"
+ #define SENSOR_PROXY_COMPASS_DBUS_PATH  "/net/hadess/SensorProxy/Compass"
++#define ORIENTATION_DELAY               (600 * G_TIME_SPAN_MILLISECOND)
+ #define SENSOR_PROXY_IFACE_NAME         SENSOR_PROXY_DBUS_NAME
+ #define SENSOR_PROXY_COMPASS_IFACE_NAME SENSOR_PROXY_DBUS_NAME ".Compass"
+ 
+@@ -55,6 +56,8 @@ typedef struct {
+ 	/* Accelerometer */
+ 	OrientationUp previous_orientation;
+ 	Tilt          previous_tilt;
++	OrientationUp next_orientation;
++	gint64        next_orientation_time;
+ 
+ 	/* Light */
+ 	gdouble previous_level;
+@@ -863,7 +866,15 @@ accel_changed_func (SensorDevice *sensor_device,
+ 					readings->accel_x, readings->accel_y, readings->accel_z,
+ 					readings->scale);
+ 
+-	if (data->previous_orientation != orientation) {
++	/* Wait until the device is held still, so that shaking it doesn't rotate the screen */
++	if (data->next_orientation != orientation) {
++		data->next_orientation = orientation;
++		data->next_orientation_time = g_get_monotonic_time ();
++	}
++
++	if (data->previous_orientation != orientation &&
++	    (data->previous_orientation == ORIENTATION_UNDEFINED ||
++	     g_get_monotonic_time () - data->next_orientation_time >= ORIENTATION_DELAY)) {
+ 		OrientationUp tmp;
+ 
+ 		tmp = data->previous_orientation;

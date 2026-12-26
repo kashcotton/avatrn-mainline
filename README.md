@@ -51,12 +51,16 @@ Tested on the XT2405-1 with 8 GB of RAM. Other variants are untested.
 | USB | Working | Serial console and networking |
 | Internal storage | Disabled | Turned off in the device tree to protect existing data |
 | Wi-Fi | Working | WCN6750, 2.4, 5 and 6 GHz |
-| Bluetooth | Not working | WCN6750 |
-| Audio | Not working | |
-| Calls, SMS, mobile data | Not working | |
-| Battery and charging | Not working | |
+| Bluetooth | Partial | Finds devices, connections are untested |
+| Audio | Partial | Speakers and main microphone work. Earpiece, second microphone and USB-C headphones are untested |
+| Battery and charging | Working | Charge level and charging status |
+| Sensors | Working | Accelerometer, gyroscope, compass, light, proximity, pressure |
+| Vibration | Working | |
+| Flashlight | Working | |
+| Moto gestures | Working | Chop twice for the flashlight, twist twice for the camera app. Tapping the back twice for a screenshot is untested |
+| Calls, SMS, mobile data | In progress | The modem starts and finds a network, not yet tested with a SIM card |
 | Cameras | Not working | |
-| Sensors, fingerprint, NFC | Not working | |
+| Fingerprint, NFC | Not working | |
 
 Technical details are in [docs/hardware.md](docs/hardware.md).
 
@@ -71,7 +75,7 @@ Technical details are in [docs/hardware.md](docs/hardware.md).
 
 - Linux or macOS
 - Docker, `adb`, `fastboot`, `curl` and Python 3
-- 10 GB of free disk space, or 25 GB to build ztOS as well
+- 10 GB of free disk space, or 25 GB to build a desktop as well
 
 ## Building and booting
 
@@ -92,7 +96,8 @@ Technical details are in [docs/hardware.md](docs/hardware.md).
    ./scripts/firmware.sh
    ```
 
-3. Build the boot image, which is written to `build/avatrn-boot.img`:
+3. Build the boot image and `build/support.erofs`, which holds the kernel modules, firmware and
+   settings for the phone:
 
    ```sh
    ./scripts/build.sh
@@ -115,16 +120,21 @@ on the USB serial port:
 The phone restarts into Android after 10 minutes. To stop this, run `touch /run/hold` in the shell.
 To return to Android at any time, hold the power button until the phone restarts.
 
+> [!CAUTION]
+> `firmware/` and `build/support.erofs` contain the IMEI and radio calibration of your phone. Do not
+> share them.
+
 ## Desktop environments
 
 | Environment | Status |
 |---|---|
+| [Nura](desktops/nura), formerly postmarketOS, with Plasma Mobile | Working |
+| Nura with Phosh or GNOME Mobile | Untested |
 | [ztOS](desktops/ztos) | Working |
-| postmarketOS (Plasma Mobile, Phosh, GNOME Mobile) | Planned |
 
 `scripts/load-rootfs.sh` copies a root filesystem to the phone's RAM and starts it. It accepts an
-EROFS image of an arm64 distribution that uses systemd. Changes made while it is running are lost
-on reboot.
+EROFS image of an arm64 distribution that uses systemd, and adds `build/support.erofs` on top.
+Changes made while it is running are lost on reboot.
 
 Ubuntu Touch ports normally use the Android kernel, so it is not supported here.
 
@@ -133,9 +143,10 @@ Ubuntu Touch ports normally use the Android kernel, so it is not supported here.
 | Path | Contents |
 |---|---|
 | `patches/` | Kernel patches for Linux 6.18.55, applied after the SM6450 base patches |
-| `config/` | Kernel options, merged with the postmarketOS SM6450 configuration |
+| `config/` | Kernel options, merged with the Nura SM6450 configuration |
 | `boot/` | Boot shim, image packer and initramfs scripts |
 | `scripts/` | Download, build and boot scripts |
+| `support/`, `audio/` | Sound, sensor, modem and gesture setup, added to every desktop |
 | `desktops/` | Root filesystem builds |
 | `tools/` | Serial console helper |
 | `docs/` | Hardware documentation |
@@ -155,7 +166,7 @@ model number and the kernel log (`dmesg`) when reporting a problem.
 - Bruno Gregório, for the [Sony Xperia 10 VI port](https://github.com/bruno-gregorio/nura-xperia-10-vi)
   that provides most of the SoC support
 - [ztOS](https://github.com/Zerone-Laboratories/ztOS)
-- [postmarketOS](https://postmarketos.org)
+- [Nura](https://nura.eco)
 - The Mesa freedreno and Linux MSM developers
 
 ## License

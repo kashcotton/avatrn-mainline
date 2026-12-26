@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build build/avatrn-boot.img. Run fetch.sh and firmware.sh first.
+# Build build/avatrn-boot.img and build/support.erofs. Run fetch.sh and firmware.sh first.
 set -eo pipefail
 cd "$(dirname "$0")/.."
 
@@ -36,10 +36,9 @@ fi
 	echo "file /init $TOP/boot/init 755 0 0"
 	echo "dir /lib 755 0 0"
 	echo "dir /lib/firmware 755 0 0"
-	find firmware -mindepth 1 -type d -printf 'dir /lib/firmware/%P 755 0 0\n' | sort
-	find firmware -type f -printf "file /lib/firmware/%P $TOP/%p 644 0 0\n"
-	for f in regulatory.db regulatory.db.p7s; do
-		echo "file /lib/firmware/$f /lib/firmware/$f-upstream 644 0 0"
+	# Only the GPU's, the rest is too big and goes into support.erofs
+	for f in firmware/a710* firmware/gmu*; do
+		echo "file /lib/firmware/${f##*/} $TOP/$f 644 0 0"
 	done
 } > $BUILD/initramfs.list
 
@@ -49,7 +48,24 @@ scripts/kconfig/merge_config.sh -m -O . $BUILD/sm6450/config-postmarketos-qcom-s
 scripts/config -d RUST -d DEBUG_INFO_BTF -d DEBUG_INFO_DWARF_TOOLCHAIN_DEFAULT -e DEBUG_INFO_NONE \
 	--set-str INITRAMFS_SOURCE $BUILD/initramfs.list
 make -s olddefconfig
-make -j"$(nproc)" CC="ccache clang" Image qcom/sm7435-motorola-avatrn.dtb
+make -j"$(nproc)" CC="ccache clang" Image modules qcom/sm7435-motorola-avatrn.dtb
 
 python3 $TOP/boot/mkboot.py arch/arm64/boot/Image \
 	arch/arm64/boot/dts/qcom/sm7435-motorola-avatrn.dtb $BUILD/avatrn-boot.img
+
+# Kernel modules, firmware and settings. mount-rootfs puts this on top of any distro.
+# The sensor registry has the dates of its settings files in it, 2009-01-01 for all of them.
+support=$BUILD/support
+rm -rf "$support"
+mkdir -p "$support/usr/lib/firmware/qcom/sm6450"
+make -s INSTALL_MOD_PATH="$support/usr" INSTALL_MOD_STRIP=1 modules_install
+rm -f "$support"/usr/lib/modules/*/build
+cp -r $TOP/firmware/. "$support/usr/lib/firmware/"
+for f in regulatory.db regulatory.db.p7s; do
+	cp /lib/firmware/$f-upstream "$support/usr/lib/firmware/$f"
+done
+cp -r $TOP/support/. "$support/"
+m4 -I "$BUILD/audioreach-topology" $TOP/audio/Motorola-Edge-2024.m4 > $BUILD/tplg.conf
+alsatplg -c $BUILD/tplg.conf -o "$support/usr/lib/firmware/qcom/sm6450/Motorola-Edge-2024-tplg.bin"
+rm -f $BUILD/support.erofs
+mkfs.erofs -zzstd,level=6 -C131072 -T1230768000 --all-root --workers="$(nproc)" $BUILD/support.erofs "$support"

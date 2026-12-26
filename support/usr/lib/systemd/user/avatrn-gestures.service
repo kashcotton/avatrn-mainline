@@ -1,0 +1,9 @@
+[Unit]
+Description=Chop for the flashlight and twist for the camera
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=/usr/lib/avatrn/gestures
+Restart=always
+RestartSec=5

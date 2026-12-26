@@ -64,15 +64,49 @@ WCN3990 instead, which this phone doesn't have.
 - ath11k starts the WPSS, so it uses the SC7280 compatible. The SM6450 one starts it at boot.
 - Android's board file is `bdwlan.elf.avatrn.epa`. ath11k takes it unchanged as `board.bin`.
 - ath11k can't turn on the supplies (PM6450 S7 and S8, PM6150L S8), so they are always on.
-- The firmware reports a Qualcomm default MAC address. `boot/mount-rootfs` replaces it with one
-  made from the SoC serial number.
+- The firmware reports a Qualcomm default MAC address. `support/usr/lib/avatrn/set-address` replaces
+  it with one made from the SoC serial number.
+
+## Bluetooth
+
+The other half of the WCN6750, on `uart11`. The driver needs `msbtfw11.mbn` and `msnv11.bin` from
+the Bluetooth partition. It waits for a public address before it does anything, and only accepts
+one a second or two after `hci0` appears.
+
+## Sound
+
+- Two Awinic AW88261 on `i2c2`, `0x34` at the top, also the earpiece, and `0x35` at the bottom.
+- Motorola's settings file works as `aw88261_acf.bin`. It sets the amplifiers to 32 bit samples, so
+  they stay silent until the driver changes that.
+- The volume control is an attenuation, 0 is the loudest. Changing the profile resets it to 0.
+- The microphones are on a WCD937x.
+
+## Sensors
+
+They all belong to the ADSP. `hexagonrpcd` gives it the settings from `/vendor/etc/sensors` and the
+calibration from `persist`, and has to connect within a few seconds after the ADSP starts.
+
+Motorola's gesture detectors run there too. `mot_chopchop` and `mot_camgest` send message 772 for
+every gesture once you enable them. There are also `mot_tap` for taps on the back and `mot_ltv` for
+lifting the phone.
+
+## Vibration
+
+A linear motor on the PM8350B, 235 Hz. The boost converter is switched by a PMIC sequence, which is
+triggered through SDAM 46 of the PMK8350.
+
+## Modem
+
+- It crashes with `rmts_get_buffer api failed` until `rmtfs` runs with copies of `modemst1`,
+  `modemst2`, `fsg` and `fsc`. Changes stay in memory, the partitions are never written.
+- SIM slot 1 is the tray, 2 is the eSIM.
 
 ## Not started
 
 | Part | Chip |
 |---|---|
-| Bluetooth | WCN6750 |
-| Speakers | 2x Awinic AW882xx |
-| NFC | ST21 |
-| Fingerprint | Goodix |
-| Battery, charging, sensors | behind the ADSP |
+| Main camera | Sony IMX896 |
+| Ultrawide camera | Samsung S5KJD1 |
+| Front camera | GalaxyCore GC13A2 |
+| NFC | ST54J |
+| Fingerprint | Goodix, behind TrustZone |

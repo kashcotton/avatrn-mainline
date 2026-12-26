@@ -1,5 +1,6 @@
 #!/bin/bash
-# Download the kernel, the SM6450 patches it needs and a static busybox into build/.
+# Download the kernel, the SM6450 patches it needs, the audio topology macros and a static
+# busybox into build/.
 set -e
 cd "$(dirname "$0")/.."
 
@@ -20,6 +21,13 @@ for f in backports.patch sm6450-mainline.patch pdx246-bringup.patch \
 	config-postmarketos-qcom-sm6450.aarch64; do
 	[ -f sm6450/$f ] || curl -fL --retry 5 -o sm6450/$f "$SM6450/$f"
 done
+
+if [ ! -d audioreach-topology ]; then
+	mkdir audioreach-topology.part
+	curl -fL --retry 5 https://github.com/linux-msm/audioreach-topology/archive/b4c1510fe6686ab8053715a02c34bec875ca5c6c.tar.gz |
+		tar xz -C audioreach-topology.part --strip-components=1
+	mv audioreach-topology.part audioreach-topology
+fi
 
 docker build -t avatrn-build ..
 

@@ -1,0 +1,25 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kash Cotton <254971883+kashcotton@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 19:54:11 -0800
+Subject: [PATCH] ASoC: codecs: aw88395: Skip monitor sections in v1 firmware
+
+The older format already does. The speaker settings on the Motorola Edge
+2024 have one per profile and failed to load.
+---
+ sound/soc/codecs/aw88395/aw88395_lib.c | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/sound/soc/codecs/aw88395/aw88395_lib.c b/sound/soc/codecs/aw88395/aw88395_lib.c
+index ceb7fc4..c2cb69a 100644
+--- a/sound/soc/codecs/aw88395/aw88395_lib.c
++++ b/sound/soc/codecs/aw88395/aw88395_lib.c
+@@ -864,6 +864,9 @@ static int aw_dev_parse_data_by_sec_type_v1(struct aw_device *aw_dev,
+ 		prof_info->prof_desc[*cur_scene_id].id = cfg_dde->dev_profile;
+ 		(*cur_scene_id)++;
+ 		break;
++	case ACF_SEC_TYPE_MONITOR:
++		/* Limits for a battery and temperature monitor that is not implemented */
++		break;
+ 	default:
+ 		dev_err(aw_dev->dev, "unsupported SEC_TYPE [%d]", cfg_dde->data_type);
+ 		return -EINVAL;

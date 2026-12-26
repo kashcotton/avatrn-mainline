@@ -1,0 +1,128 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kash Cotton <254971883+kashcotton@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 19:54:11 -0800
+Subject: [PATCH] ASoC: codecs: aw88261: Set the sample format
+
+It was whatever the firmware file says, which is 32 bit on the Motorola
+Edge 2024. The amplifiers stay silent when they get 16 bit samples.
+---
+ sound/soc/codecs/aw88261.c | 54 ++++++++++++++++++++++++++++++++++++++
+ sound/soc/codecs/aw88261.h |  9 +++++++
+ 2 files changed, 63 insertions(+)
+
+diff --git a/sound/soc/codecs/aw88261.c b/sound/soc/codecs/aw88261.c
+index 555ffd2..f6775e5 100644
+--- a/sound/soc/codecs/aw88261.c
++++ b/sound/soc/codecs/aw88261.c
+@@ -8,9 +8,11 @@
+ // Author: Weidong Wang <wangweidong.a@awinic.com>
+ //
+ 
++#include <linux/bitfield.h>
+ #include <linux/i2c.h>
+ #include <linux/firmware.h>
+ #include <linux/regmap.h>
++#include <sound/pcm_params.h>
+ #include <sound/soc.h>
+ #include "aw88261.h"
+ #include "aw88395/aw88395_data_type.h"
+@@ -675,6 +677,11 @@ static void aw88261_start_pa(struct aw88261 *aw88261)
+ 				"aw88261_reg_update failed, cnt:%d, ret:%d\n", i, ret);
+ 			continue;
+ 		}
++		/* The firmware has its own idea of the sample format */
++		ret = regmap_update_bits(aw88261->regmap, AW88261_I2SCTRL1_REG,
++					 AW88261_I2SFS | AW88261_I2SBCK, aw88261->i2sctrl);
++		if (ret)
++			continue;
+ 		ret = aw88261_dev_start(aw88261);
+ 		if (ret) {
+ 			dev_dbg(aw88261->aw_pa->dev,
+@@ -715,6 +722,52 @@ static void aw88261_start(struct aw88261 *aw88261, bool sync_start)
+ 			AW88261_START_WORK_DELAY_MS);
+ }
+ 
++static int aw88261_hw_params(struct snd_pcm_substream *substream,
++			     struct snd_pcm_hw_params *params, struct snd_soc_dai *dai)
++{
++	struct aw88261 *aw88261 = snd_soc_component_get_drvdata(dai->component);
++	unsigned int fs, bck;
++
++	if (substream->stream == SNDRV_PCM_STREAM_CAPTURE)
++		return 0;
++
++	switch (params_width(params)) {
++	case 16:
++		fs = AW88261_I2SFS_16_BITS;
++		break;
++	case 24:
++		fs = AW88261_I2SFS_24_BITS;
++		break;
++	case 32:
++		fs = AW88261_I2SFS_32_BITS;
++		break;
++	default:
++		return -EINVAL;
++	}
++
++	switch (params_physical_width(params)) {
++	case 16:
++		bck = AW88261_I2SBCK_32FS;
++		break;
++	case 24:
++		bck = AW88261_I2SBCK_48FS;
++		break;
++	case 32:
++		bck = AW88261_I2SBCK_64FS;
++		break;
++	default:
++		return -EINVAL;
++	}
++
++	aw88261->i2sctrl = FIELD_PREP(AW88261_I2SFS, fs) | FIELD_PREP(AW88261_I2SBCK, bck);
++
++	return 0;
++}
++
++static const struct snd_soc_dai_ops aw88261_dai_ops = {
++	.hw_params = aw88261_hw_params,
++};
++
+ static struct snd_soc_dai_driver aw88261_dai[] = {
+ 	{
+ 		.name = "aw88261-aif",
+@@ -733,6 +786,7 @@ static struct snd_soc_dai_driver aw88261_dai[] = {
+ 			.rates = AW88261_RATES,
+ 			.formats = AW88261_FORMATS,
+ 		},
++		.ops = &aw88261_dai_ops,
+ 	},
+ };
+ 
+diff --git a/sound/soc/codecs/aw88261.h b/sound/soc/codecs/aw88261.h
+index 7863501..15b0ef4 100644
+--- a/sound/soc/codecs/aw88261.h
++++ b/sound/soc/codecs/aw88261.h
+@@ -18,6 +18,14 @@
+ #define AW88261_SYSCTRL_REG		(0x04)
+ #define AW88261_SYSCTRL2_REG		(0x05)
+ #define AW88261_I2SCTRL1_REG		(0x06)
++#define AW88261_I2SBCK			GENMASK(5, 4)
++#define AW88261_I2SBCK_32FS		0
++#define AW88261_I2SBCK_48FS		1
++#define AW88261_I2SBCK_64FS		2
++#define AW88261_I2SFS			GENMASK(7, 6)
++#define AW88261_I2SFS_16_BITS		0
++#define AW88261_I2SFS_24_BITS		2
++#define AW88261_I2SFS_32_BITS		3
+ #define AW88261_I2SCTRL2_REG		(0x07)
+ #define AW88261_I2SCTRL3_REG		(0x08)
+ #define AW88261_DACCFG1_REG		(0x09)
+@@ -446,6 +454,7 @@ struct aw88261 {
+ 	int frcset_en;
+ 	unsigned int mute_st;
+ 	unsigned int amppd_st;
++	unsigned int i2sctrl;
+ 
+ 	bool phase_sync;
+ };

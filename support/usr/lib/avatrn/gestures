@@ -1,0 +1,231 @@
+#!/usr/bin/python3
+"""Motorola's gestures: chop twice for the flashlight, twist twice for the camera and tap the
+back twice for a screenshot.
+
+The detectors run on the ADSP, next to the other sensors. This talks to its sensor service
+directly, because libssc only knows the usual sensors.
+"""
+import fcntl
+import glob
+import os
+import shutil
+import socket
+import struct
+import subprocess
+import time
+
+SENSOR_SERVICE = 400
+QRTR_CONTROL_PORT = 0xfffffffe
+QRTR_NEW_SERVER = 4
+QRTR_NEW_LOOKUP = 10
+
+LOOKUP_SENSOR = b'\xab' * 16
+MSG_LOOKUP = 512
+MSG_LOOKUP_REPLY = 768
+MSG_ENABLE_ON_CHANGE = 514
+MSG_GESTURE = 772
+MSG_TAP = 1056
+
+CAMERAS = 'plasma-camera', 'snapshot', 'megapixels'
+
+# Wayland doesn't let programs bring each other to the front, but KWin has scripts
+KWIN_ACTIVATE = '''
+for (const window of workspace.windowList())
+    if (window.resourceClass.includes("%s") || window.desktopFileName.includes("%s"))
+        workspace.activeWindow = window;
+'''
+
+
+# Just enough protobuf
+def varint(n):
+    out = b''
+    while n > 127:
+        out += bytes([n & 127 | 128])
+        n >>= 7
+    return out + bytes([n])
+
+
+def field(number, data):
+    return varint(number << 3 | 2) + varint(len(data)) + data
+
+
+def parse(data):
+    """Yield (field number, value). Numbers with a fixed size stay bytes."""
+    pos = 0
+
+    def number():
+        nonlocal pos
+        value = shift = 0
+        while True:
+            byte = data[pos]
+            pos += 1
+            value |= (byte & 127) << shift
+            shift += 7
+            if byte < 128:
+                return value
+
+    while pos < len(data):
+        tag = number()
+        kind = tag & 7
+        if kind == 0:
+            yield tag >> 3, number()
+            continue
+        size = {1: 8, 5: 4}.get(kind)
+        if size is None:
+            size = number()
+        yield tag >> 3, data[pos:pos + size]
+        pos += size
+
+
+class Sensors:
+    def __init__(self):
+        self.sock = socket.socket(socket.AF_QIPCRTR, socket.SOCK_DGRAM)
+        self.transaction = 0
+        node = self.sock.getsockname()[0]
+        self.sock.sendto(struct.pack('<5I', QRTR_NEW_LOOKUP, SENSOR_SERVICE, 0, 0, 0),
+                         (node, QRTR_CONTROL_PORT))
+        # Blocks until the ADSP is up
+        while True:
+            data = self.sock.recv(4096)
+            if len(data) < 20:
+                continue
+            command, service, _, node, port = struct.unpack('<5I', data[:20])
+            if command == QRTR_NEW_SERVER and service == SENSOR_SERVICE:
+                self.address = node, port
+                break
+
+    def send(self, sensor, message, body=b''):
+        request = (field(1, b'\x09' + sensor[:8] + b'\x11' + sensor[8:])
+                   + b'\x15' + struct.pack('<I', message)
+                   + field(3, b'\x08\x01\x10\x00')
+                   + field(4, field(2, body) if body else b''))
+        tlvs = (b'\x01' + struct.pack('<HH', len(request) + 2, len(request)) + request
+                + b'\x10\x01\x00\x01')
+        self.transaction = self.transaction % 0xffff + 1
+        self.sock.sendto(struct.pack('<BHHH', 0, self.transaction, 0x20, len(tlvs)) + tlvs,
+                         self.address)
+
+    def events(self):
+        """Yield (sensor, message, body)"""
+        while True:
+            data, sender = self.sock.recvfrom(65536)
+            if sender[1] == QRTR_CONTROL_PORT:
+                # The ADSP restarted, so start over
+                if struct.unpack('<I', data[:4])[0] != QRTR_NEW_SERVER:
+                    raise ConnectionError('the sensor service is gone')
+                continue
+            if sender != self.address or data[0] != 4:
+                continue
+            pos = 7
+            while pos < len(data):
+                kind, size = struct.unpack('<BH', data[pos:pos + 3])
+                value = data[pos + 3:pos + 3 + size]
+                pos += 3 + size
+                if kind != 2:
+                    continue
+                sensor = None
+                for number, item in parse(value[2:]):
+                    if number == 1:
+                        sensor = b''.join(part for _, part in parse(item))
+                    elif number == 2:
+                        event = dict(parse(item))
+                        yield sensor, struct.unpack('<I', event[1])[0], event.get(3, b'')
+
+
+def vibrate(milliseconds=120, strength=0xb000):
+    for name in glob.glob('/sys/class/input/event*/device/name'):
+        with open(name) as file:
+            if 'haptics' not in file.read():
+                continue
+        try:
+            device = os.open('/dev/input/' + name.split('/')[4], os.O_RDWR)
+        except OSError:
+            return
+        # struct ff_effect with FF_RUMBLE
+        effect = bytearray(struct.pack('<HhHHHHH2xHH', 0x50, -1, 0, 0, 0, milliseconds, 0,
+                                       strength, 0).ljust(48, b'\0'))
+        fcntl.ioctl(device, 0x40304580, effect)
+        os.write(device, struct.pack('<qqHhi', 0, 0, 0x15, *struct.unpack('<h', effect[2:4]), 1))
+        time.sleep(milliseconds / 1000 + 0.05)
+        os.close(device)
+
+
+def flashlight():
+    for led in glob.glob('/sys/class/leds/*:flash') + glob.glob('/sys/class/leds/*:torch'):
+        with open(led + '/brightness') as file:
+            on = int(file.read())
+        with open(led + '/max_brightness') as file:
+            full = file.read()
+        with open(led + '/brightness', 'w') as file:
+            file.write('0' if on else full)
+    vibrate()
+
+
+def camera():
+    for name in CAMERAS:
+        if shutil.which(name):
+            vibrate()
+            if subprocess.run(['pgrep', '-x', name[:15]], stdout=subprocess.DEVNULL).returncode:
+                start(name)
+            else:
+                activate(name.replace('-', '.'))
+            return
+
+
+def start(*command):
+    subprocess.run(['systemd-run', '--user', '--collect', '--quiet', *command])
+
+
+def activate(window):
+    path = os.environ['XDG_RUNTIME_DIR'] + '/avatrn-activate.js'
+    with open(path, 'w') as file:
+        file.write(KWIN_ACTIVATE % (window, window))
+
+    def kwin(method, *arguments):
+        subprocess.run(['gdbus', 'call', '--session', '--dest', 'org.kde.KWin', '--object-path',
+                        '/Scripting', '--method', 'org.kde.kwin.Scripting.' + method,
+                        *arguments], stdout=subprocess.DEVNULL)
+
+    kwin('unloadScript', 'avatrn-activate')
+    kwin('loadScript', path, 'avatrn-activate')
+    kwin('start')
+
+
+def screenshot():
+    if shutil.which('spectacle'):
+        vibrate(60)
+        start('spectacle', '--background', '--fullscreen')
+
+
+GESTURES = {'mot_chopchop': flashlight, 'mot_camgest': camera, 'mot_tap': screenshot}
+
+
+def run():
+    sensors = Sensors()
+    for name in GESTURES:
+        sensors.send(LOOKUP_SENSOR, MSG_LOOKUP, field(1, name.encode()) + b'\x10\x01\x18\x01')
+
+    actions = {}
+    last = 0
+    for sensor, message, body in sensors.events():
+        if sensor == LOOKUP_SENSOR and message == MSG_LOOKUP_REPLY:
+            name = None
+            for number, item in parse(body):
+                if number == 1:
+                    name = item.decode()
+                elif number == 2:
+                    uid = b''.join(part for _, part in parse(item))
+                    if name in GESTURES and uid not in actions:
+                        actions[uid] = GESTURES[name]
+                        sensors.send(uid, MSG_ENABLE_ON_CHANGE)
+        elif message in (MSG_GESTURE, MSG_TAP) and sensor in actions:
+            # A long chop is reported several times
+            if time.monotonic() - last > 1.5:
+                try:
+                    actions[sensor]()
+                except OSError as error:
+                    print(error, flush=True)
+            last = time.monotonic()
+
+
+run()

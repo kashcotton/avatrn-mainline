@@ -1,0 +1,31 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kash Cotton <254971883+kashcotton@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 19:54:11 -0800
+Subject: [PATCH] ASoC: codecs: aw88261: Load the module from the device tree
+
+It only had an I2C ID table, so nothing loaded it.
+---
+ sound/soc/codecs/aw88261.c | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/sound/soc/codecs/aw88261.c b/sound/soc/codecs/aw88261.c
+index c0d6299..555ffd2 100644
+--- a/sound/soc/codecs/aw88261.c
++++ b/sound/soc/codecs/aw88261.c
+@@ -1274,9 +1274,16 @@ static const struct i2c_device_id aw88261_i2c_id[] = {
+ };
+ MODULE_DEVICE_TABLE(i2c, aw88261_i2c_id);
+ 
++static const struct of_device_id aw88261_of_match[] = {
++	{ .compatible = "awinic,aw88261" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, aw88261_of_match);
++
+ static struct i2c_driver aw88261_i2c_driver = {
+ 	.driver = {
+ 		.name = AW88261_I2C_NAME,
++		.of_match_table = aw88261_of_match,
+ 	},
+ 	.probe = aw88261_i2c_probe,
+ 	.id_table = aw88261_i2c_id,

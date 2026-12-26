@@ -1,20 +1,11 @@
 #!/bin/busybox sh
-# Mount /ram/root.erofs on /newroot. It's read-only, so changes go to a tmpfs on top
-# and are lost on reboot.
+# Mount /ram/root.erofs on /newroot, with the modules and firmware from /ram/support.erofs over it.
+# Both are read-only, so changes go to a tmpfs on top and are lost on reboot.
 set -e
-mkdir -p /lower /rw /newroot
+mkdir -p /lower /support /rw /newroot
 mount -t erofs -o ro /ram/root.erofs /lower
+mount -t erofs -o ro /ram/support.erofs /support
 mount -t tmpfs -o size=2g,mode=755 rw /rw
 mkdir -p /rw/up /rw/work
-mount -t overlay -o lowerdir=/lower,upperdir=/rw/up,workdir=/rw/work root /newroot
+mount -t overlay -o lowerdir=/support:/lower,upperdir=/rw/up,workdir=/rw/work root /newroot
 for m in proc sys dev; do mount --bind /$m /newroot/$m; done
-
-# The firmware may be loaded again later
-mkdir -p /newroot/usr/lib/firmware
-cp -r /lib/firmware/. /newroot/usr/lib/firmware/
-
-# The Wi-Fi firmware uses the same MAC address on every phone. Make one from the serial number.
-if [ -e /sys/class/net/wlan0 ] && [ -s /sys/devices/soc0/serial_number ]; then
-	mac=02$(sha256sum /sys/devices/soc0/serial_number | cut -c1-10 | sed 's/../:&/g')
-	ifconfig wlan0 hw ether $mac
-fi

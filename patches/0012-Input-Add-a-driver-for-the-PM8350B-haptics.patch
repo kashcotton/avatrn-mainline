@@ -1,0 +1,415 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kash Cotton <254971883+kashcotton@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 19:54:12 -0800
+Subject: [PATCH] Input: Add a driver for the PM8350B haptics
+
+Tested on the Motorola Edge 2024.
+---
+ drivers/input/misc/Kconfig           |  12 +
+ drivers/input/misc/Makefile          |   1 +
+ drivers/input/misc/pm8350b-haptics.c | 361 +++++++++++++++++++++++++++
+ 3 files changed, 374 insertions(+)
+ create mode 100644 drivers/input/misc/pm8350b-haptics.c
+
+diff --git a/drivers/input/misc/Kconfig b/drivers/input/misc/Kconfig
+index cc25586..71e54c4 100644
+--- a/drivers/input/misc/Kconfig
++++ b/drivers/input/misc/Kconfig
+@@ -202,6 +202,18 @@ config INPUT_PM8941_PWRKEY
+ 	  To compile this driver as a module, choose M here: the module
+ 	  will be called pm8941-pwrkey.
+ 
++config INPUT_PM8350B_HAPTICS
++	tristate "Qualcomm PM8350B haptics"
++	depends on SPMI || COMPILE_TEST
++	select INPUT_FF_MEMLESS
++	select REGMAP
++	help
++	  Say Y here to enable support for the vibration motor driver in
++	  the PM8350B.
++
++	  To compile this driver as a module, choose M here: the module
++	  will be called pm8350b-haptics.
++
+ config INPUT_PM8XXX_VIBRATOR
+ 	tristate "Qualcomm PM8XXX vibrator support"
+ 	depends on MFD_PM8XXX || MFD_SPMI_PMIC
+diff --git a/drivers/input/misc/Makefile b/drivers/input/misc/Makefile
+index f5ebfa9..43972b1 100644
+--- a/drivers/input/misc/Makefile
++++ b/drivers/input/misc/Makefile
+@@ -64,6 +64,7 @@ obj-$(CONFIG_INPUT_PCAP)		+= pcap_keys.o
+ obj-$(CONFIG_INPUT_PCF8574)		+= pcf8574_keypad.o
+ obj-$(CONFIG_INPUT_PCSPKR)		+= pcspkr.o
+ obj-$(CONFIG_INPUT_PM8941_PWRKEY)	+= pm8941-pwrkey.o
++obj-$(CONFIG_INPUT_PM8350B_HAPTICS)	+= pm8350b-haptics.o
+ obj-$(CONFIG_INPUT_PM8XXX_VIBRATOR)	+= pm8xxx-vibrator.o
+ obj-$(CONFIG_INPUT_PMIC8XXX_PWRKEY)	+= pmic8xxx-pwrkey.o
+ obj-$(CONFIG_INPUT_POWERMATE)		+= powermate.o
+diff --git a/drivers/input/misc/pm8350b-haptics.c b/drivers/input/misc/pm8350b-haptics.c
+new file mode 100644
+index 0000000..d3bc5df
+--- /dev/null
++++ b/drivers/input/misc/pm8350b-haptics.c
+@@ -0,0 +1,361 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Vibration motor driver in the Qualcomm PM8350B
++ *
++ * Only plays a constant amplitude, which is enough for rumble effects. The hardware
++ * can also play patterns and samples.
++ *
++ * Based on Qualcomm's qcom-hv-haptics driver:
++ * Copyright (c) 2020-2021, The Linux Foundation. All rights reserved.
++ */
++
++#include <linux/bitfield.h>
++#include <linux/delay.h>
++#include <linux/input.h>
++#include <linux/module.h>
++#include <linux/mod_devicetable.h>
++#include <linux/nvmem-consumer.h>
++#include <linux/platform_device.h>
++#include <linux/property.h>
++#include <linux/regmap.h>
++#include <linux/workqueue.h>
++
++/* Configuration block */
++#define HAP_CFG_REVISION2		0x01
++#define HAP_CFG_EN_CTL			0x46
++#define HAP_CFG_EN			BIT(7)
++#define HAP_CFG_VMAX			0x48
++#define HAP_CFG_VMAX_STEP_MV		50
++#define HAP_CFG_DRV_WF_SEL		0x49
++#define HAP_CFG_DRV_WF_FMT		BIT(4)
++#define HAP_CFG_DRV_WF			GENMASK(1, 0)
++#define HAP_CFG_WF_SINE			1
++#define HAP_CFG_SPMI_PLAY		0x4c
++#define HAP_CFG_PLAY_EN			BIT(7)
++#define HAP_CFG_BRAKE_EN		BIT(3)
++#define HAP_CFG_PAT_SRC_DIRECT		1
++#define HAP_CFG_BRAKE_MODE		0x50
++#define HAP_CFG_BRAKE_MODE_MASK		GENMASK(7, 6)
++#define HAP_CFG_BRAKE_CLOSED_LOOP	1
++#define HAP_CFG_BRAKE_SINE_GAIN		GENMASK(3, 2)
++#define HAP_CFG_BRAKE_WF		GENMASK(1, 0)
++#define HAP_CFG_TLRA_OL_HIGH		0x5c
++#define HAP_CFG_TLRA_OL_LOW		0x5d
++#define HAP_CFG_TLRA_STEP_US		5
++#define HAP_CFG_TLRA_MAX		0xfff
++#define HAP_CFG_AUTORES			0x63
++#define HAP_CFG_AUTORES_EN		BIT(7)
++#define HAP_CFG_FAULT_CLR		0x66
++#define HAP_CFG_FAULT_ALL		GENMASK(2, 0)
++#define HAP_CFG_VSET			0x68
++#define HAP_CFG_FORCE_VREG_RDY		BIT(0)
++#define HAP_CFG_CAL_EN			0x72
++#define HAP_CFG_CAL_RC_CLK		GENMASK(3, 2)
++#define HAP_CFG_CAL_RC_CLK_AUTO		1
++
++/* Pattern block */
++#define HAP_PTN_REVISION2		0x01
++#define HAP_PTN_DIRECT_PLAY		0x26
++#define HAP_PTN_BRAKE_AMP		0x70
++
++/* Boost converter */
++#define HAP_BOOST_STATUS4		0x0b
++#define HAP_BOOST_BUSY			BIT(0)
++#define HAP_BOOST_VREG_EN		0x46
++#define HAP_BOOST_VREG_ON		BIT(7)
++
++/* Shared memory of the PMIC's sequencer, which switches the boost converter */
++#define HAP_SDAM_ARG			0x42
++#define HAP_SDAM_BOOST_ON		1
++#define HAP_SDAM_BOOST_OFF		2
++#define HAP_SDAM_TRIGGER		0xe5
++
++#define HAP_REVISION			2
++#define HAP_BRAKE_SAMPLES		8
++
++struct pm8350b_haptics {
++	struct device *dev;
++	struct regmap *regmap;
++	struct nvmem_device *sdam;
++	struct input_dev *input;
++	struct work_struct work;
++	u32 cfg, ptn, boost;
++	u32 vmax_mv, period_us;
++	u8 brake[HAP_BRAKE_SAMPLES];
++	u8 amplitude;
++	bool playing;
++};
++
++static int pm8350b_haptics_boost(struct pm8350b_haptics *hap, bool on)
++{
++	u8 arg = on ? HAP_SDAM_BOOST_ON : HAP_SDAM_BOOST_OFF, trigger = 1;
++	int ret;
++
++	ret = nvmem_device_write(hap->sdam, HAP_SDAM_ARG, sizeof(arg), &arg);
++	if (ret < 0)
++		return ret;
++
++	ret = nvmem_device_write(hap->sdam, HAP_SDAM_TRIGGER, sizeof(trigger), &trigger);
++
++	return ret < 0 ? ret : 0;
++}
++
++/* The converter has to be fully off before it can start again */
++static int pm8350b_haptics_wait_boost(struct pm8350b_haptics *hap)
++{
++	unsigned int val;
++	int ret;
++
++	ret = regmap_read_poll_timeout(hap->regmap, hap->boost + HAP_BOOST_VREG_EN, val,
++				       !(val & HAP_BOOST_VREG_ON), 200, 20000);
++	if (ret)
++		return ret;
++
++	return regmap_read_poll_timeout(hap->regmap, hap->boost + HAP_BOOST_STATUS4, val,
++					!(val & HAP_BOOST_BUSY), 200, 20000);
++}
++
++static int pm8350b_haptics_start(struct pm8350b_haptics *hap)
++{
++	int ret;
++
++	ret = pm8350b_haptics_wait_boost(hap);
++	if (ret)
++		return ret;
++
++	ret = regmap_write(hap->regmap, hap->cfg + HAP_CFG_FAULT_CLR, HAP_CFG_FAULT_ALL);
++	if (ret)
++		return ret;
++
++	ret = regmap_clear_bits(hap->regmap, hap->cfg + HAP_CFG_VSET, HAP_CFG_FORCE_VREG_RDY);
++	if (ret)
++		return ret;
++
++	ret = regmap_write(hap->regmap, hap->cfg + HAP_CFG_SPMI_PLAY,
++			   HAP_CFG_PLAY_EN | HAP_CFG_BRAKE_EN | HAP_CFG_PAT_SRC_DIRECT);
++	if (ret)
++		return ret;
++
++	hap->playing = true;
++
++	return pm8350b_haptics_boost(hap, true);
++}
++
++static int pm8350b_haptics_stop(struct pm8350b_haptics *hap)
++{
++	int ret, ret2;
++
++	if (!hap->playing)
++		return 0;
++
++	hap->playing = false;
++	ret = regmap_write(hap->regmap, hap->cfg + HAP_CFG_SPMI_PLAY,
++			   HAP_CFG_BRAKE_EN | HAP_CFG_PAT_SRC_DIRECT);
++	/* Let it brake */
++	fsleep(HAP_BRAKE_SAMPLES * hap->period_us);
++	ret2 = pm8350b_haptics_boost(hap, false);
++
++	return ret ?: ret2;
++}
++
++static void pm8350b_haptics_work(struct work_struct *work)
++{
++	struct pm8350b_haptics *hap = container_of(work, struct pm8350b_haptics, work);
++	u8 amplitude = READ_ONCE(hap->amplitude);
++	int ret;
++
++	if (amplitude) {
++		ret = regmap_write(hap->regmap, hap->ptn + HAP_PTN_DIRECT_PLAY, amplitude);
++		if (!ret && !hap->playing)
++			ret = pm8350b_haptics_start(hap);
++	} else {
++		ret = pm8350b_haptics_stop(hap);
++	}
++
++	if (ret)
++		dev_err_ratelimited(hap->dev, "Failed to set the vibration: %d\n", ret);
++}
++
++static int pm8350b_haptics_play(struct input_dev *input, void *data, struct ff_effect *effect)
++{
++	struct pm8350b_haptics *hap = input_get_drvdata(input);
++	u16 magnitude = max(effect->u.rumble.strong_magnitude, effect->u.rumble.weak_magnitude);
++
++	WRITE_ONCE(hap->amplitude, DIV_ROUND_UP(magnitude, 257));
++	schedule_work(&hap->work);
++
++	return 0;
++}
++
++static void pm8350b_haptics_close(struct input_dev *input)
++{
++	struct pm8350b_haptics *hap = input_get_drvdata(input);
++
++	cancel_work_sync(&hap->work);
++	pm8350b_haptics_stop(hap);
++}
++
++static int pm8350b_haptics_init(struct pm8350b_haptics *hap)
++{
++	unsigned int cfg_rev, ptn_rev, period;
++	int ret;
++
++	ret = regmap_read(hap->regmap, hap->cfg + HAP_CFG_REVISION2, &cfg_rev);
++	if (ret)
++		return ret;
++	ret = regmap_read(hap->regmap, hap->ptn + HAP_PTN_REVISION2, &ptn_rev);
++	if (ret)
++		return ret;
++	if (cfg_rev != HAP_REVISION || ptn_rev != HAP_REVISION)
++		return dev_err_probe(hap->dev, -ENODEV, "Unknown revision %u, %u\n",
++				     cfg_rev, ptn_rev);
++
++	ret = regmap_write(hap->regmap, hap->cfg + HAP_CFG_VMAX,
++			   hap->vmax_mv / HAP_CFG_VMAX_STEP_MV);
++	if (ret)
++		return ret;
++
++	ret = regmap_update_bits(hap->regmap, hap->cfg + HAP_CFG_DRV_WF_SEL,
++				 HAP_CFG_DRV_WF_FMT | HAP_CFG_DRV_WF,
++				 FIELD_PREP(HAP_CFG_DRV_WF, HAP_CFG_WF_SINE));
++	if (ret)
++		return ret;
++
++	ret = regmap_update_bits(hap->regmap, hap->cfg + HAP_CFG_BRAKE_MODE,
++				 HAP_CFG_BRAKE_MODE_MASK | HAP_CFG_BRAKE_SINE_GAIN |
++				 HAP_CFG_BRAKE_WF,
++				 FIELD_PREP(HAP_CFG_BRAKE_MODE_MASK, HAP_CFG_BRAKE_CLOSED_LOOP) |
++				 FIELD_PREP(HAP_CFG_BRAKE_WF, HAP_CFG_WF_SINE));
++	if (ret)
++		return ret;
++
++	ret = regmap_bulk_write(hap->regmap, hap->ptn + HAP_PTN_BRAKE_AMP, hap->brake,
++				HAP_BRAKE_SAMPLES);
++	if (ret)
++		return ret;
++
++	ret = regmap_update_bits(hap->regmap, hap->cfg + HAP_CFG_CAL_EN, HAP_CFG_CAL_RC_CLK,
++				 FIELD_PREP(HAP_CFG_CAL_RC_CLK, HAP_CFG_CAL_RC_CLK_AUTO));
++	if (ret)
++		return ret;
++
++	/* With automatic calibration the unit is 1000/1024 of the usual one */
++	period = hap->period_us * 1024 / 1000 / HAP_CFG_TLRA_STEP_US;
++	ret = regmap_write(hap->regmap, hap->cfg + HAP_CFG_TLRA_OL_HIGH, period >> 8);
++	if (ret)
++		return ret;
++	ret = regmap_write(hap->regmap, hap->cfg + HAP_CFG_TLRA_OL_LOW, period & 0xff);
++	if (ret)
++		return ret;
++
++	/* Follow the resonance of the motor */
++	ret = regmap_set_bits(hap->regmap, hap->cfg + HAP_CFG_AUTORES, HAP_CFG_AUTORES_EN);
++	if (ret)
++		return ret;
++
++	return regmap_write(hap->regmap, hap->cfg + HAP_CFG_EN_CTL, HAP_CFG_EN);
++}
++
++static int pm8350b_haptics_probe(struct platform_device *pdev)
++{
++	struct device *dev = &pdev->dev;
++	struct pm8350b_haptics *hap;
++	u32 reg[3];
++	int ret;
++
++	hap = devm_kzalloc(dev, sizeof(*hap), GFP_KERNEL);
++	if (!hap)
++		return -ENOMEM;
++
++	hap->dev = dev;
++	INIT_WORK(&hap->work, pm8350b_haptics_work);
++
++	hap->regmap = dev_get_regmap(dev->parent, NULL);
++	if (!hap->regmap)
++		return -ENODEV;
++
++	ret = device_property_read_u32_array(dev, "reg", reg, ARRAY_SIZE(reg));
++	if (ret)
++		return dev_err_probe(dev, ret, "Failed to read reg\n");
++	hap->cfg = reg[0];
++	hap->ptn = reg[1];
++	hap->boost = reg[2];
++
++	hap->sdam = devm_nvmem_device_get(dev, "sdam");
++	if (IS_ERR(hap->sdam))
++		return dev_err_probe(dev, PTR_ERR(hap->sdam), "Failed to get the SDAM\n");
++
++	ret = device_property_read_u32(dev, "qcom,vmax-millivolt", &hap->vmax_mv);
++	if (ret)
++		return dev_err_probe(dev, ret, "Failed to read the voltage\n");
++	ret = device_property_read_u32(dev, "qcom,lra-period-us", &hap->period_us);
++	if (ret)
++		return dev_err_probe(dev, ret, "Failed to read the period\n");
++	if (hap->vmax_mv > 10000 || !hap->period_us ||
++	    hap->period_us > HAP_CFG_TLRA_MAX * HAP_CFG_TLRA_STEP_US * 1000 / 1024)
++		return dev_err_probe(dev, -EINVAL, "Invalid voltage or period\n");
++
++	/* Shorter than HAP_BRAKE_SAMPLES is fine */
++	ret = device_property_count_u8(dev, "qcom,brake-pattern");
++	if (ret > 0)
++		device_property_read_u8_array(dev, "qcom,brake-pattern", hap->brake,
++					      min(ret, HAP_BRAKE_SAMPLES));
++
++	ret = pm8350b_haptics_init(hap);
++	if (ret)
++		return ret;
++
++	hap->input = devm_input_allocate_device(dev);
++	if (!hap->input)
++		return -ENOMEM;
++
++	hap->input->name = "PM8350B haptics";
++	hap->input->id.bustype = BUS_HOST;
++	hap->input->close = pm8350b_haptics_close;
++	input_set_drvdata(hap->input, hap);
++	input_set_capability(hap->input, EV_FF, FF_RUMBLE);
++
++	ret = input_ff_create_memless(hap->input, NULL, pm8350b_haptics_play);
++	if (ret)
++		return ret;
++
++	platform_set_drvdata(pdev, hap);
++
++	return input_register_device(hap->input);
++}
++
++static int pm8350b_haptics_suspend(struct device *dev)
++{
++	struct pm8350b_haptics *hap = dev_get_drvdata(dev);
++
++	cancel_work_sync(&hap->work);
++
++	return pm8350b_haptics_stop(hap);
++}
++
++static DEFINE_SIMPLE_DEV_PM_OPS(pm8350b_haptics_pm_ops, pm8350b_haptics_suspend, NULL);
++
++static void pm8350b_haptics_shutdown(struct platform_device *pdev)
++{
++	pm8350b_haptics_suspend(&pdev->dev);
++}
++
++static const struct of_device_id pm8350b_haptics_of_match[] = {
++	{ .compatible = "qcom,pm8350b-haptics" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, pm8350b_haptics_of_match);
++
++static struct platform_driver pm8350b_haptics_driver = {
++	.probe = pm8350b_haptics_probe,
++	.shutdown = pm8350b_haptics_shutdown,
++	.driver = {
++		.name = "pm8350b-haptics",
++		.of_match_table = pm8350b_haptics_of_match,
++		.pm = pm_sleep_ptr(&pm8350b_haptics_pm_ops),
++	},
++};
++module_platform_driver(pm8350b_haptics_driver);
++
++MODULE_DESCRIPTION("Qualcomm PM8350B haptics driver");
++MODULE_LICENSE("GPL");
