@@ -55,11 +55,23 @@ Adreno 710. Mesa has supported it since 26.3. The firmware is on the phone in tw
 
 Only the clocks up to 600 MHz are in the device tree. Android goes up to 940.
 
+## Wi-Fi
+
+WCN6750 on the WPSS remoteproc, with the mainline `ath11k_ahb` driver. `sm6450.dtsi` describes a
+WCN3990 instead, which this phone doesn't have.
+
+- The node is the same as on SC7280 except for the MSI address, `0x17210040`.
+- ath11k starts the WPSS, so it uses the SC7280 compatible. The SM6450 one starts it at boot.
+- Android's board file is `bdwlan.elf.avatrn.epa`. ath11k takes it unchanged as `board.bin`.
+- ath11k can't turn on the supplies (PM6450 S7 and S8, PM6150L S8), so they are always on.
+- The firmware reports a Qualcomm default MAC address. `boot/mount-rootfs` replaces it with one
+  made from the SoC serial number.
+
 ## Not started
 
 | Part | Chip |
 |---|---|
-| Wi-Fi and Bluetooth | WCN6750, ath11k |
+| Bluetooth | WCN6750 |
 | Speakers | 2x Awinic AW882xx |
 | NFC | ST21 |
 | Fingerprint | Goodix |

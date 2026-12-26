@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kash Cotton <254971883+kashcotton@users.noreply.github.com>
-Date: Fri, 25 Dec 2026 18:27:03 -0800
+Date: Fri, 25 Dec 2026 18:42:20 -0800
 Subject: [PATCH] arm64: dts: qcom: Add the Motorola Edge 2024 (avatrn)
 
 ---
  arch/arm64/boot/dts/qcom/Makefile             |   1 +
- .../boot/dts/qcom/sm7435-motorola-avatrn.dts  | 536 ++++++++++++++++++
- 2 files changed, 537 insertions(+)
+ .../boot/dts/qcom/sm7435-motorola-avatrn.dts  | 596 ++++++++++++++++++
+ 2 files changed, 597 insertions(+)
  create mode 100644 arch/arm64/boot/dts/qcom/sm7435-motorola-avatrn.dts
 
 diff --git a/arch/arm64/boot/dts/qcom/Makefile b/arch/arm64/boot/dts/qcom/Makefile
@@ -20,10 +20,10 @@ index 8b5b821..58d27de 100644
 +dtb-$(CONFIG_ARCH_QCOM)	+= sm7435-motorola-avatrn.dtb
 diff --git a/arch/arm64/boot/dts/qcom/sm7435-motorola-avatrn.dts b/arch/arm64/boot/dts/qcom/sm7435-motorola-avatrn.dts
 new file mode 100644
-index 0000000..c73310c
+index 0000000..e4a2041
 --- /dev/null
 +++ b/arch/arm64/boot/dts/qcom/sm7435-motorola-avatrn.dts
-@@ -0,0 +1,536 @@
+@@ -0,0 +1,596 @@
 +// SPDX-License-Identifier: BSD-3-Clause
 +/*
 + * Motorola Edge 2024 (avatrn, XT2405-1), SM7435 "parrot".
@@ -157,13 +157,17 @@ index 0000000..c73310c
 +		};
 +
 +		pm6450_s7: smps7 {
++			/* Wi-Fi, and ath11k has no supplies */
 +			regulator-min-microvolt = <972000>;
 +			regulator-max-microvolt = <1174000>;
++			regulator-always-on;
 +		};
 +
 +		pm6450_s8: smps8 {
++			/* Wi-Fi, and ath11k has no supplies */
 +			regulator-min-microvolt = <1272000>;
 +			regulator-max-microvolt = <1654000>;
++			regulator-always-on;
 +		};
 +
 +		pm6450_s9: smps9 {
@@ -312,8 +316,10 @@ index 0000000..c73310c
 +		qcom,pmic-id = "e";
 +
 +		pm6150l_s8: smps8 {
++			/* Wi-Fi, and ath11k has no supplies */
 +			regulator-min-microvolt = <1872000>;
 +			regulator-max-microvolt = <2040000>;
++			regulator-always-on;
 +		};
 +
 +		pm6150l_l1: ldo1 {
@@ -476,6 +482,60 @@ index 0000000..c73310c
 +			touchscreen-size-x = <17280>;
 +			touchscreen-size-y = <38400>;
 +		};
++	};
++};
++
++/* ath11k starts it, so it can't start by itself like on other SM6450 phones */
++&remoteproc_wpss {
++	compatible = "qcom,sc7280-wpss-pas";
++	firmware-name = "wpss.mdt";
++
++	status = "okay";
++};
++
++&soc {
++	/* WCN6750, not the WCN3990 that sm6450.dtsi has */
++	wcn6750: wifi@17210040 {
++		compatible = "qcom,wcn6750-wifi";
++		reg = <0x0 0x17210040 0x0 0x0>;
++		interrupts = <GIC_SPI 768 IRQ_TYPE_EDGE_RISING>,
++			     <GIC_SPI 769 IRQ_TYPE_EDGE_RISING>,
++			     <GIC_SPI 770 IRQ_TYPE_EDGE_RISING>,
++			     <GIC_SPI 771 IRQ_TYPE_EDGE_RISING>,
++			     <GIC_SPI 772 IRQ_TYPE_EDGE_RISING>,
++			     <GIC_SPI 773 IRQ_TYPE_EDGE_RISING>,
++			     <GIC_SPI 774 IRQ_TYPE_EDGE_RISING>,
++			     <GIC_SPI 775 IRQ_TYPE_EDGE_RISING>,
++			     <GIC_SPI 776 IRQ_TYPE_EDGE_RISING>,
++			     <GIC_SPI 777 IRQ_TYPE_EDGE_RISING>,
++			     <GIC_SPI 778 IRQ_TYPE_EDGE_RISING>,
++			     <GIC_SPI 779 IRQ_TYPE_EDGE_RISING>,
++			     <GIC_SPI 780 IRQ_TYPE_EDGE_RISING>,
++			     <GIC_SPI 781 IRQ_TYPE_EDGE_RISING>,
++			     <GIC_SPI 782 IRQ_TYPE_EDGE_RISING>,
++			     <GIC_SPI 783 IRQ_TYPE_EDGE_RISING>,
++			     <GIC_SPI 784 IRQ_TYPE_EDGE_RISING>,
++			     <GIC_SPI 785 IRQ_TYPE_EDGE_RISING>,
++			     <GIC_SPI 786 IRQ_TYPE_EDGE_RISING>,
++			     <GIC_SPI 787 IRQ_TYPE_EDGE_RISING>,
++			     <GIC_SPI 788 IRQ_TYPE_EDGE_RISING>,
++			     <GIC_SPI 789 IRQ_TYPE_EDGE_RISING>,
++			     <GIC_SPI 790 IRQ_TYPE_EDGE_RISING>,
++			     <GIC_SPI 791 IRQ_TYPE_EDGE_RISING>,
++			     <GIC_SPI 792 IRQ_TYPE_EDGE_RISING>,
++			     <GIC_SPI 793 IRQ_TYPE_EDGE_RISING>,
++			     <GIC_SPI 794 IRQ_TYPE_EDGE_RISING>,
++			     <GIC_SPI 795 IRQ_TYPE_EDGE_RISING>,
++			     <GIC_SPI 796 IRQ_TYPE_EDGE_RISING>,
++			     <GIC_SPI 797 IRQ_TYPE_EDGE_RISING>,
++			     <GIC_SPI 798 IRQ_TYPE_EDGE_RISING>,
++			     <GIC_SPI 799 IRQ_TYPE_EDGE_RISING>;
++		iommus = <&apps_smmu 0x1c00 0x1>;
++		dma-coherent;
++		memory-region = <&pil_wlan_mem>;
++		qcom,rproc = <&remoteproc_wpss>;
++		qcom,smem-states = <&wlan_smp2p_out 0>;
++		qcom,smem-state-names = "wlan-smp2p-out";
 +	};
 +};
 +

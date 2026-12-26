@@ -50,7 +50,7 @@ Tested on the XT2405-1 with 8 GB of RAM. Other variants are untested.
 | GPU | Working | Adreno 710, OpenGL ES 3.2, requires Mesa 26.3 or newer |
 | USB | Working | Serial console and networking |
 | Internal storage | Disabled | Turned off in the device tree to protect existing data |
-| Wi-Fi | In progress | WCN6750 |
+| Wi-Fi | Working | WCN6750, 2.4, 5 and 6 GHz |
 | Bluetooth | Not working | WCN6750 |
 | Audio | Not working | |
 | Calls, SMS, mobile data | Not working | |

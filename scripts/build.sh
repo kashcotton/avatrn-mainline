@@ -36,8 +36,10 @@ fi
 	echo "file /init $TOP/boot/init 755 0 0"
 	echo "dir /lib 755 0 0"
 	echo "dir /lib/firmware 755 0 0"
-	for f in firmware/*; do
-		echo "file /lib/firmware/${f##*/} $TOP/$f 644 0 0"
+	find firmware -mindepth 1 -type d -printf 'dir /lib/firmware/%P 755 0 0\n' | sort
+	find firmware -type f -printf "file /lib/firmware/%P $TOP/%p 644 0 0\n"
+	for f in regulatory.db regulatory.db.p7s; do
+		echo "file /lib/firmware/$f /lib/firmware/$f-upstream 644 0 0"
 	done
 } > $BUILD/initramfs.list
 

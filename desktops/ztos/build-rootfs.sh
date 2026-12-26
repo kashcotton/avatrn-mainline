@@ -39,7 +39,6 @@ units=etc/systemd/system
 echo motorola-avatrn > etc/ztos/target
 echo avatrn > etc/hostname
 install -Dm644 /w/$here/manifest.toml vendor/ztos/manifest.toml
-cp /w/firmware/* usr/lib/firmware/
 
 # Login prompt on the USB serial port
 mkdir -p $units/getty.target.wants
@@ -68,13 +67,13 @@ else
 	echo "No build/ztmetro-bin.tar, using the unpatched shell (see $here/README.md)"
 fi
 
-# Leave out the QEMU kernel and firmware for other hardware. Ours is a710* and gmu*.
+# Leave out the QEMU kernel, and the firmware because mount-rootfs adds ours
 cd /w
 rm -f build/ztos.erofs
 mkfs.erofs -zzstd,level=6 -C131072 -T0 --workers="$(nproc)" \
 	--exclude-regex='^usr/lib/modules/.+' \
 	--exclude-regex='^boot/.+' \
 	--exclude-regex='^var/cache/pacman/pkg/.+' \
-	--exclude-regex='^usr/lib/firmware/([^ag]|a[^7]|g[^m]).*' \
+	--exclude-regex='^usr/lib/firmware/.+' \
 	build/ztos.erofs /root-fs
 chown --reference=. build/ztos.erofs
