@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kash Cotton <254971883+kashcotton@users.noreply.github.com>
-Date: Fri, 25 Dec 2026 19:54:12 -0800
+Date: Fri, 25 Dec 2026 22:55:36 -0800
 Subject: [PATCH] arm64: dts: qcom: Add the Motorola Edge 2024 (avatrn)
 
 ---
- arch/arm64/boot/dts/qcom/Makefile             |   1 +
- .../boot/dts/qcom/sm7435-motorola-avatrn.dts  | 878 ++++++++++++++++++
- 2 files changed, 879 insertions(+)
+ arch/arm64/boot/dts/qcom/Makefile             |    1 +
+ .../boot/dts/qcom/sm7435-motorola-avatrn.dts  | 1272 +++++++++++++++++
+ 2 files changed, 1273 insertions(+)
  create mode 100644 arch/arm64/boot/dts/qcom/sm7435-motorola-avatrn.dts
 
 diff --git a/arch/arm64/boot/dts/qcom/Makefile b/arch/arm64/boot/dts/qcom/Makefile
@@ -20,10 +20,10 @@ index 8b5b821..58d27de 100644
 +dtb-$(CONFIG_ARCH_QCOM)	+= sm7435-motorola-avatrn.dtb
 diff --git a/arch/arm64/boot/dts/qcom/sm7435-motorola-avatrn.dts b/arch/arm64/boot/dts/qcom/sm7435-motorola-avatrn.dts
 new file mode 100644
-index 0000000..2212ad5
+index 0000000..603f1e3
 --- /dev/null
 +++ b/arch/arm64/boot/dts/qcom/sm7435-motorola-avatrn.dts
-@@ -0,0 +1,878 @@
+@@ -0,0 +1,1272 @@
 +// SPDX-License-Identifier: BSD-3-Clause
 +/*
 + * Motorola Edge 2024 (avatrn, XT2405-1), SM7435 "parrot".
@@ -34,6 +34,7 @@ index 0000000..2212ad5
 +
 +/dts-v1/;
 +
++#include <dt-bindings/media/video-interfaces.h>
 +#include <dt-bindings/firmware/qcom,scm.h>
 +#include <dt-bindings/gpio/gpio.h>
 +#include <dt-bindings/input/input.h>
@@ -67,7 +68,46 @@ index 0000000..2212ad5
 +
 +	chosen {
 +		/* The bootloader's command line is lost along with its device tree */
-+		bootargs = "earlycon=efifb keep_bootcon console=tty0 loglevel=7 printk.devkmsg=on clk_ignore_unused pd_ignore_unused regulator_ignore_unused fw_devlink.sync_state=strict panic=20";
++		bootargs = "earlycon=efifb keep_bootcon console=tty0 loglevel=7 printk.devkmsg=on clk_ignore_unused pd_ignore_unused regulator_ignore_unused fw_devlink.sync_state=strict panic=20 avatrn.root=ram";
++	};
++
++	cam_front_avdd: regulator-cam-front-avdd {
++		compatible = "regulator-fixed";
++		regulator-name = "cam_front_avdd";
++		regulator-min-microvolt = <2800000>;
++		regulator-max-microvolt = <2800000>;
++		regulator-enable-ramp-delay = <233>;
++		gpio = <&pm6150l_gpios 4 GPIO_ACTIVE_HIGH>;
++		enable-active-high;
++		vin-supply = <&pm6150l_bob>;
++		pinctrl-0 = <&cam_front_avdd_default>;
++		pinctrl-names = "default";
++	};
++
++	cam_main_dvdd: regulator-cam-main-dvdd {
++		compatible = "regulator-fixed";
++		regulator-name = "cam_main_dvdd";
++		regulator-min-microvolt = <1100000>;
++		regulator-max-microvolt = <1100000>;
++		regulator-enable-ramp-delay = <233>;
++		gpio = <&pm6150l_gpios 5 GPIO_ACTIVE_HIGH>;
++		enable-active-high;
++		vin-supply = <&pm6450_s8>;
++		pinctrl-0 = <&cam_main_dvdd_default>;
++		pinctrl-names = "default";
++	};
++
++	cam_main_avdd2: regulator-cam-main-avdd2 {
++		compatible = "regulator-fixed";
++		regulator-name = "cam_main_avdd2";
++		regulator-min-microvolt = <1800000>;
++		regulator-max-microvolt = <1800000>;
++		regulator-enable-ramp-delay = <233>;
++		gpio = <&tlmm 46 GPIO_ACTIVE_HIGH>;
++		enable-active-high;
++		vin-supply = <&pm6150l_bob>;
++		pinctrl-0 = <&cam_main_avdd2_default>;
++		pinctrl-names = "default";
 +	};
 +
 +	gpio-keys {
@@ -226,6 +266,46 @@ index 0000000..2212ad5
 +};
 +
 +/* The 8 GB model. The bootloader would fill this in, but only in its own tree. */
++&cpu0 {
++	capacity-dmips-mhz = <1024>;
++	dynamic-power-coefficient = <100>;
++};
++
++&cpu1 {
++	capacity-dmips-mhz = <1024>;
++	dynamic-power-coefficient = <100>;
++};
++
++&cpu2 {
++	capacity-dmips-mhz = <1024>;
++	dynamic-power-coefficient = <100>;
++};
++
++&cpu3 {
++	capacity-dmips-mhz = <1024>;
++	dynamic-power-coefficient = <100>;
++};
++
++&cpu4 {
++	capacity-dmips-mhz = <1945>;
++	dynamic-power-coefficient = <483>;
++};
++
++&cpu5 {
++	capacity-dmips-mhz = <1945>;
++	dynamic-power-coefficient = <483>;
++};
++
++&cpu6 {
++	capacity-dmips-mhz = <1945>;
++	dynamic-power-coefficient = <483>;
++};
++
++&cpu7 {
++	capacity-dmips-mhz = <1945>;
++	dynamic-power-coefficient = <483>;
++};
++
 +&{/memory@80000000} {
 +	reg = <0x0 0x80000000 0x0 0x68e00000>,
 +	      <0x0 0xf0900000 0x0 0x0f700000>,
@@ -509,6 +589,55 @@ index 0000000..2212ad5
 +&i2c2 {
 +	status = "okay";
 +
++	/* Only for the cameras */
++	pmic@29 {
++		compatible = "willsemi,wl2864c";
++		reg = <0x29>;
++
++		reset-gpios = <&pm6150l_gpios 7 GPIO_ACTIVE_LOW>;
++
++		vin12-supply = <&pm6450_s8>;
++		vin34-supply = <&pm6150l_bob>;
++		vin5-supply = <&pm6150l_bob>;
++		vin6-supply = <&pm6150l_bob>;
++		vin7-supply = <&pm6150l_bob>;
++
++		pinctrl-0 = <&cam_pmic_default>;
++		pinctrl-names = "default";
++
++		regulators {
++			cam_front_dvdd: ldo1 {
++				regulator-name = "cam_front_dvdd";
++				regulator-min-microvolt = <1050000>;
++				regulator-max-microvolt = <1050000>;
++			};
++
++			cam_wide_dvdd: ldo2 {
++				regulator-name = "cam_wide_dvdd";
++				regulator-min-microvolt = <1100000>;
++				regulator-max-microvolt = <1100000>;
++			};
++
++			cam_main_avdd: ldo4 {
++				regulator-name = "cam_main_avdd";
++				regulator-min-microvolt = <2800000>;
++				regulator-max-microvolt = <2800000>;
++			};
++
++			cam_wide_avdd: ldo6 {
++				regulator-name = "cam_wide_avdd";
++				regulator-min-microvolt = <2800000>;
++				regulator-max-microvolt = <2800000>;
++			};
++
++			cam_dovdd: ldo7 {
++				regulator-name = "cam_dovdd";
++				regulator-min-microvolt = <1800000>;
++				regulator-max-microvolt = <1800000>;
++			};
++		};
++	};
++
 +	/* The top speaker is also the earpiece */
 +	amp_top: audio-codec@34 {
 +		compatible = "awinic,aw88261";
@@ -604,6 +733,35 @@ index 0000000..2212ad5
 +&qupv3_id_1 {
 +	status = "okay";
 +
++	i2c6: i2c@a80000 {
++		compatible = "qcom,geni-i2c";
++		reg = <0x0 0x00a80000 0x0 0x4000>;
++		clocks = <&gcc GCC_QUPV3_WRAP1_S0_CLK>;
++		clock-names = "se";
++		interrupts = <GIC_SPI 353 IRQ_TYPE_LEVEL_HIGH>;
++		interconnects = <&clk_virt MASTER_QUP_CORE_1 QCOM_ICC_TAG_ALWAYS
++				 &clk_virt SLAVE_QUP_CORE_1 QCOM_ICC_TAG_ALWAYS>,
++				<&gem_noc MASTER_APPSS_PROC QCOM_ICC_TAG_ACTIVE_ONLY
++				 &cnoc2 SLAVE_QUP_1 QCOM_ICC_TAG_ACTIVE_ONLY>,
++				<&aggre2_noc MASTER_QUP_1 QCOM_ICC_TAG_ALWAYS
++				 &mc_virt SLAVE_EBI1 QCOM_ICC_TAG_ALWAYS>;
++		interconnect-names = "qup-core", "qup-config", "qup-memory";
++		pinctrl-0 = <&qup_i2c6_default>;
++		pinctrl-names = "default";
++		clock-frequency = <400000>;
++		#address-cells = <1>;
++		#size-cells = <0>;
++
++		nfc@8 {
++			compatible = "st,st21nfc";
++			reg = <0x08>;
++			interrupts-extended = <&tlmm 9 IRQ_TYPE_LEVEL_HIGH>;
++			reset-gpios = <&tlmm 6 GPIO_ACTIVE_LOW>;
++			pinctrl-0 = <&nfc_default>;
++			pinctrl-names = "default";
++		};
++	};
++
 +	spi9: spi@a8c000 {
 +		compatible = "qcom,geni-spi";
 +		reg = <0x0 0x00a8c000 0x0 0x4000>;
@@ -639,6 +797,29 @@ index 0000000..2212ad5
 +			touchscreen-size-x = <17280>;
 +			touchscreen-size-y = <38400>;
 +		};
++	};
++};
++
++&pm6150l_gpios {
++	cam_pmic_default: cam-pmic-default-state {
++		pins = "gpio7";
++		function = "normal";
++		power-source = <0>;
++		bias-disable;
++	};
++
++	cam_front_avdd_default: cam-front-avdd-default-state {
++		pins = "gpio4";
++		function = "normal";
++		power-source = <0>;
++		bias-disable;
++	};
++
++	cam_main_dvdd_default: cam-main-dvdd-default-state {
++		pins = "gpio5";
++		function = "normal";
++		power-source = <0>;
++		bias-disable;
 +	};
 +};
 +
@@ -813,14 +994,14 @@ index 0000000..2212ad5
 +	vccq2-supply = <&pm6450_l19>;
 +	vccq2-max-microamp = <750000>;
 +
-+	status = "disabled";	/* see README.md */
++	status = "okay";
 +};
 +
 +&ufs_mem_phy {
 +	vdda-phy-supply = <&pm6450_l5>;
 +	vdda-pll-supply = <&pm6450_l16>;
 +
-+	status = "disabled";	/* see README.md */
++	status = "okay";
 +};
 +
 +&usb_1_hsphy {
@@ -844,6 +1025,86 @@ index 0000000..2212ad5
 + */
 +&tlmm {
 +	gpio-reserved-ranges = <0 4>, <18 4>, <38 1>;
++
++	/* SDA, SCL */
++	qup_i2c6_default: qup-i2c6-default-state {
++		pins = "gpio4", "gpio5";
++		function = "qup1_se0";
++		drive-strength = <2>;
++		bias-pull-up;
++	};
++
++	nfc_default: nfc-default-state {
++		/* Reset, and the chip asking for its clock */
++		enable-pins {
++			pins = "gpio6", "gpio7";
++			function = "gpio";
++			drive-strength = <2>;
++			bias-disable;
++		};
++
++		irq-pins {
++			pins = "gpio9";
++			function = "gpio";
++			drive-strength = <2>;
++			bias-pull-down;
++		};
++	};
++
++	cam_wide_default: cam-wide-default-state {
++		mclk-pins {
++			pins = "gpio39";
++			function = "cam_mclk";
++			drive-strength = <6>;
++			bias-disable;
++		};
++
++		reset-pins {
++			pins = "gpio44";
++			function = "gpio";
++			drive-strength = <2>;
++			bias-disable;
++		};
++	};
++
++	cam_main_default: cam-main-default-state {
++		mclk-pins {
++			pins = "gpio40";
++			function = "cam_mclk";
++			drive-strength = <6>;
++			bias-disable;
++		};
++
++		reset-pins {
++			pins = "gpio45";
++			function = "gpio";
++			drive-strength = <2>;
++			bias-disable;
++		};
++	};
++
++	cam_main_avdd2_default: cam-main-avdd2-default-state {
++		pins = "gpio46";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-disable;
++	};
++
++	cam_front_default: cam-front-default-state {
++		mclk-pins {
++			pins = "gpio42";
++			function = "cam_mclk";
++			drive-strength = <6>;
++			bias-disable;
++		};
++
++		reset-pins {
++			pins = "gpio47";
++			function = "gpio";
++			drive-strength = <2>;
++			bias-disable;
++		};
++	};
 +
 +	panel_reset_active: panel-reset-active-state {
 +		pins = "gpio98";
@@ -899,6 +1160,139 @@ index 0000000..2212ad5
 +	firmware-name = "a710_zap.mdt";
 +};
 +
-+&camcc {
-+	status = "disabled";
++&camss {
++	vdd-csiphy-0p9-supply = <&pm6450_l5>;
++	vdd-csiphy-1p2-supply = <&pm6450_l16>;
++
++	status = "okay";
++
++	ports {
++		port@0 {
++			camss_wide_in: endpoint {
++				data-lanes = <0 1 2 3>;
++				remote-endpoint = <&cam_wide_out>;
++			};
++		};
++
++		port@1 {
++			camss_main_in: endpoint {
++				bus-type = <MEDIA_BUS_TYPE_CSI2_CPHY>;
++				data-lanes = <0 1 2>;
++				remote-endpoint = <&cam_main_out>;
++			};
++		};
++
++		port@3 {
++			camss_front_in: endpoint {
++				data-lanes = <0 1 2 3>;
++				remote-endpoint = <&cam_front_out>;
++			};
++		};
++	};
++};
++
++&cci0 {
++	status = "okay";
++};
++
++&cci0_i2c0 {
++	/* The ultrawide camera */
++	camera@39 {
++		compatible = "galaxycore,gc13a2";
++		reg = <0x39>;
++
++		clocks = <&camcc CAM_CC_MCLK0_CLK>;
++		assigned-clocks = <&camcc CAM_CC_MCLK0_CLK>;
++		assigned-clock-rates = <24000000>;
++
++		reset-gpios = <&tlmm 44 GPIO_ACTIVE_LOW>;
++
++		avdd-supply = <&cam_wide_avdd>;
++		dvdd-supply = <&cam_wide_dvdd>;
++		dovdd-supply = <&cam_dovdd>;
++
++		pinctrl-0 = <&cam_wide_default>;
++		pinctrl-names = "default";
++
++		orientation = <1>;
++		rotation = <90>;
++
++		port {
++			cam_wide_out: endpoint {
++				data-lanes = <1 2 3 4>;
++				link-frequencies = /bits/ 64 <592000000>;
++				remote-endpoint = <&camss_wide_in>;
++			};
++		};
++	};
++};
++
++&cci0_i2c1 {
++	/* The main camera */
++	camera@10 {
++		compatible = "sony,imx896";
++		reg = <0x10>;
++
++		clocks = <&camcc CAM_CC_MCLK1_CLK>;
++		assigned-clocks = <&camcc CAM_CC_MCLK1_CLK>;
++		assigned-clock-rates = <24000000>;
++
++		reset-gpios = <&tlmm 45 GPIO_ACTIVE_LOW>;
++
++		avdd-supply = <&cam_main_avdd>;
++		avdd2-supply = <&cam_main_avdd2>;
++		dvdd-supply = <&cam_main_dvdd>;
++		dovdd-supply = <&cam_dovdd>;
++
++		pinctrl-0 = <&cam_main_default>;
++		pinctrl-names = "default";
++
++		orientation = <1>;
++		rotation = <90>;
++
++		port {
++			cam_main_out: endpoint {
++				bus-type = <MEDIA_BUS_TYPE_CSI2_CPHY>;
++				data-lanes = <1 2 3>;
++				link-frequencies = /bits/ 64 <1200000000>;
++				remote-endpoint = <&camss_main_in>;
++			};
++		};
++	};
++};
++
++&cci1 {
++	status = "okay";
++};
++
++&cci1_i2c1 {
++	/* The front camera */
++	camera@10 {
++		compatible = "samsung,s5kjd1";
++		reg = <0x10>;
++
++		clocks = <&camcc CAM_CC_MCLK3_CLK>;
++		assigned-clocks = <&camcc CAM_CC_MCLK3_CLK>;
++		assigned-clock-rates = <24000000>;
++
++		reset-gpios = <&tlmm 47 GPIO_ACTIVE_LOW>;
++
++		avdd-supply = <&cam_front_avdd>;
++		dvdd-supply = <&cam_front_dvdd>;
++		dovdd-supply = <&cam_dovdd>;
++
++		pinctrl-0 = <&cam_front_default>;
++		pinctrl-names = "default";
++
++		orientation = <0>;
++		rotation = <270>;
++
++		port {
++			cam_front_out: endpoint {
++				data-lanes = <1 2 3 4>;
++				link-frequencies = /bits/ 64 <1248000000>;
++				remote-endpoint = <&camss_front_in>;
++			};
++		};
++	};
 +};

@@ -1,0 +1,245 @@
+--- a/BatteryIndicator.qml
++++ b/BatteryIndicator.qml
+@@ -19,59 +19,49 @@
+ import org.kde.plasma.private.battery // needed for charging state
+ 
+ RowLayout {
++    id: indicator
+     property real textPixelSize: Kirigami.Units.gridUnit * 0.6
+ 
+     visible: MobileShell.BatteryInfo.isVisible
+ 
+-    ListView {
+-        id: batteryRepeater
++    spacing: 0
+ 
+-        spacing: 0
++    KSortFilterProxyModel {
++        id: filterModel
++        sourceModel: MobileShell.BatteryInfo.batteries
++
++        filterRoleName: "Type"
++        filterString: "Battery" // only show internal batteries
++    }
++
++    // A ListView here is sometimes narrower than the text in it, which moves the text to the side
++    Repeater {
+         model: filterModel
+-        orientation: ListView.Horizontal
+-
+-        Layout.alignment: Qt.AlignVCenter
+-        Layout.preferredWidth: contentItem.childrenRect.width
+-        Layout.fillHeight: true
+-        Layout.fillWidth: false
+-
+-        KSortFilterProxyModel {
+-            id: filterModel
+-            sourceModel: MobileShell.BatteryInfo.batteries
+-
+-            filterRoleName: "Type"
+-            filterString: "Battery" // only show internal batteries
+-        }
+ 
+         delegate: RowLayout {
+             id: batteryBase
+ 
+-            Layout.fillHeight: false
+-            Layout.alignment: Qt.AlignVCenter
+-
+-            height: batteryRepeater.height
++            Layout.fillHeight: true
++            spacing: Kirigami.Units.smallSpacing
+ 
+             PW.BatteryIcon {
+                 id: battery
+ 
+                 Layout.alignment: Qt.AlignVCenter
+                 Layout.fillHeight: true
+-                width: batteryLabel.height
++                Layout.preferredWidth: height
+ 
+                 hasBattery: PluggedIn
+                 percent: Percent
+                 pluggedIn: ChargeState === BatteryControlModel.Charging
+             }
+ 
+-            PlasmaComponents.Label {
++            StatusBarLabel {
+                 id: batteryLabel
+                 text: i18n("%1%", Percent)
+-                Layout.alignment: Qt.AlignVCenter
+                 Layout.fillHeight: true
+-
+-                color: Kirigami.Theme.textColor
+                 visible: ShellSettings.Settings.showBatteryPercentage
+-                font.pixelSize: textPixelSize
++                textPixelSize: indicator.textPixelSize
+             }
+         }
+     }
+--- a/ClockText.qml
++++ b/ClockText.qml
+@@ -21,16 +21,14 @@
+     required property int fontPixelSize
+     required property Clock clockSource
+ 
+-    PlasmaComponents.Label {
++    StatusBarLabel {
+         id: clock
+-
+         property bool is24HourTime: MobileShell.ShellUtil.isSystem24HourFormat
+ 
++        Layout.fillHeight: true
+         text: Qt.formatTime(clockSource.dateTime, is24HourTime ? "h:mm" : "h:mm ap")
+-        color: Kirigami.Theme.textColor
+-        verticalAlignment: Qt.AlignVCenter
+-        font.pixelSize: fontPixelSize
+-     }
++        textPixelSize: fontPixelSize
++    }
+ 
+     PlasmaComponents.Label {
+         id: date
+--- a/StatusBar.qml
++++ b/StatusBar.qml
+@@ -74,10 +74,10 @@
+     Controls.Control {
+         id: control
+         z: 1
+-        topPadding: Kirigami.Units.smallSpacing
+-        bottomPadding: Kirigami.Units.smallSpacing
+-        rightPadding: Kirigami.Units.smallSpacing * 3 + panelSettings.statusBarLeftPadding
+-        leftPadding: Kirigami.Units.smallSpacing * 3 + panelSettings.statusBarRightPadding
++        topPadding: 0
++        bottomPadding: 0
++        leftPadding: Kirigami.Units.smallSpacing * 3 + panelSettings.statusBarLeftPadding
++        rightPadding: Kirigami.Units.smallSpacing * 3 + panelSettings.statusBarRightPadding
+ 
+         anchors.fill: parent
+         background: Rectangle {
+@@ -93,7 +93,7 @@
+                 readonly property real rowHeight: MobileShell.Constants.defaultTopPanelHeight - Kirigami.Units.smallSpacing * 2
+ 
+                 Layout.fillWidth: true
+-                Layout.alignment: Qt.AlignVCenter
++                Layout.fillHeight: !root.showSecondRow
+                 Layout.preferredHeight: rowHeight
+ 
+                 spacing: 0
+@@ -103,29 +103,38 @@
+                     visible: root.showTime
+                     Layout.fillHeight: true
+                     fontPixelSize: textPixelSize
++                    transform: Translate { y: 1 / Screen.devicePixelRatio }
+                     clockSource: clockSource
+                 }
+ 
+                 MobileShell.SignalStrengthIndicator {
+-                    Layout.fillHeight: true
++                    Layout.preferredHeight: mainRow.rowHeight
++                    Layout.alignment: Qt.AlignVCenter
+                     showLabel: true
+                     visible: !root.showTime
+                     textPixelSize: root.textPixelSize
+                 }
+ 
+-                // spacing in the middle
++                // Never closer to the middle than the camera
+                 Item {
+                     Layout.fillWidth: true
++                    Layout.minimumWidth: Math.max(0, mainRow.width / 2 + panelSettings.statusBarCenterSpacing / 2 - x)
+                 }
+ 
+                 // system indicators
+                 // using Layout.fillHeight here seems to cause polish loops, instead just define the height of the row
+                 RowLayout {
+                     id: indicators
+-                    Layout.leftMargin: Kirigami.Units.smallSpacing // applets have different spacing needs
+                     Layout.maximumHeight: mainRow.rowHeight
++                    Layout.alignment: Qt.AlignVCenter
+ 
+-                    spacing: root.elementSpacing
++                    // One screen pixel up, and the clock one down, puts both in line with the camera
++                    transform: Translate { y: -1 / Screen.devicePixelRatio }
++
++
++                    // The icons have empty space around them, a different amount in each. These
++                    // sizes and margins make the gaps look the same.
++                    spacing: Kirigami.Units.smallSpacing
+ 
+                     MobileShell.SignalStrengthIndicator {
+                         showLabel: false
+@@ -137,10 +146,12 @@
+                     MobileShell.BluetoothIndicator {
+                         implicitHeight: mainRow.rowHeight
+                         Layout.preferredWidth: height
++                        Layout.leftMargin: -2
+                     }
+                     MobileShell.InternetIndicator {
+                         id: internetIndicatorItem
+                         implicitHeight: mainRow.rowHeight
++                        Layout.leftMargin: -2
+                         Layout.preferredWidth: height
+                     }
+                     MobileShell.VolumeIndicator {
+@@ -148,10 +159,9 @@
+                         Layout.preferredWidth: height
+                     }
+                     MobileShell.BatteryIndicator {
+-                        spacing: root.elementSpacing
++                        Layout.leftMargin: 1
+                         textPixelSize: root.textPixelSize
+                         implicitHeight: mainRow.rowHeight
+-                        Layout.preferredWidth: height
+                     }
+                 }
+             }
+--- a/StatusBarLabel.qml
++++ b/StatusBarLabel.qml
+@@ -0,0 +1,36 @@
++// SPDX-License-Identifier: LGPL-2.0-or-later
++
++import QtQuick
++import org.kde.kirigami as Kirigami
++import org.kde.plasma.components 3.0 as PlasmaComponents
++
++// Centers the digits themselves. A normal label centers the line, which leaves them too low.
++Item {
++    id: item
++    property alias text: label.text
++    property real textPixelSize
++
++    readonly property real pixel: 1 / Screen.devicePixelRatio
++    // Measured in a big size, because the result is rounded
++    readonly property rect digits: metrics.tightBoundingRect("0")
++    readonly property real digitsCenter: (digits.y + digits.height / 2) / 50
++
++    implicitWidth: label.implicitWidth
++    implicitHeight: label.implicitHeight
++
++    FontMetrics {
++        id: metrics
++        font.family: label.font.family
++        font.weight: label.font.weight
++        font.pixelSize: item.textPixelSize * 50
++    }
++
++    PlasmaComponents.Label {
++        id: label
++        height: implicitHeight
++        y: Math.round((item.height / 2 - baselineOffset - item.digitsCenter) / item.pixel) * item.pixel
++        color: Kirigami.Theme.textColor
++        font.pixelSize: item.textPixelSize
++        font.weight: Font.Medium
++    }
++}
+--- a/qmldir
++++ b/qmldir
+@@ -5,7 +5,6 @@
+ classname org_kde_plasma_private_mobileshellPlugin
+ typeinfo mobileshellplugin.qmltypes
+ depends QtQuick
+-prefer :/org/kde/plasma/private/mobileshell/
+ ActionDrawer 254.0 ActionDrawer.qml
+ ActionDrawerOpenSurface 254.0 ActionDrawerOpenSurface.qml
+ ActionDrawerWindow 254.0 ActionDrawerWindow.qml

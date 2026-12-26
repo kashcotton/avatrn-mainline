@@ -33,6 +33,9 @@ fi
 	echo "dir /bin 755 0 0"
 	echo "file /bin/busybox $BUILD/busybox 755 0 0"
 	echo "file /bin/mount-rootfs $TOP/boot/mount-rootfs 755 0 0"
+	echo "file /bin/lock-storage $TOP/boot/lock-storage 755 0 0"
+	echo "file /bin/mount-installed $TOP/boot/mount-installed 755 0 0"
+	echo "file /bin/map-super $BUILD/map-super 755 0 0"
 	echo "file /init $TOP/boot/init 755 0 0"
 	echo "dir /lib 755 0 0"
 	echo "dir /lib/firmware 755 0 0"
@@ -48,10 +51,17 @@ scripts/kconfig/merge_config.sh -m -O . $BUILD/sm6450/config-postmarketos-qcom-s
 scripts/config -d RUST -d DEBUG_INFO_BTF -d DEBUG_INFO_DWARF_TOOLCHAIN_DEFAULT -e DEBUG_INFO_NONE \
 	--set-str INITRAMFS_SOURCE $BUILD/initramfs.list
 make -s olddefconfig
+make -s headers
+clang --target=aarch64-linux-gnu -Os -Wall -static -nostdlib -fuse-ld=lld -fno-stack-protector \
+	-nostdinc -Iusr/include -Itools/include/nolibc -include tools/include/nolibc/nolibc.h \
+	-isystem "$(clang -print-resource-dir)/include" $TOP/boot/map-super.c -o $BUILD/map-super
 make -j"$(nproc)" CC="ccache clang" Image modules qcom/sm7435-motorola-avatrn.dtb
 
 python3 $TOP/boot/mkboot.py arch/arm64/boot/Image \
 	arch/arm64/boot/dts/qcom/sm7435-motorola-avatrn.dtb $BUILD/avatrn-boot.img
+
+python3 $TOP/boot/mkboot.py arch/arm64/boot/Image \
+	arch/arm64/boot/dts/qcom/sm7435-motorola-avatrn.dtb $BUILD/avatrn-installed.img ufs
 
 # Kernel modules, firmware and settings. mount-rootfs puts this on top of any distro.
 # The sensor registry has the dates of its settings files in it, 2009-01-01 for all of them.

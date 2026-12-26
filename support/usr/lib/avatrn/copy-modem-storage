@@ -1,0 +1,14 @@
+#!/bin/sh
+# Copy the modem's partitions to memory for rmtfs. The partitions themselves are never written.
+dir=/run/avatrn-rmtfs
+rm -rf $dir
+mkdir -m 700 $dir
+for i in $(seq 20); do
+	[ -e /dev/disk/by-partlabel/modemst1 ] && break
+	sleep 0.5
+done
+cd /dev/disk/by-partlabel || exit 1
+cat modemst1 > $dir/modem_fs1 &&
+	cat modemst2 > $dir/modem_fs2 &&
+	cat fsg_a > $dir/modem_fsg &&
+	cat fsc > $dir/modem_fsc

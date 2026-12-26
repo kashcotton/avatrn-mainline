@@ -12,6 +12,7 @@ import shutil
 import socket
 import struct
 import subprocess
+import threading
 import time
 
 SENSOR_SERVICE = 400
@@ -132,7 +133,11 @@ class Sensors:
                         yield sensor, struct.unpack('<I', event[1])[0], event.get(3, b'')
 
 
-def vibrate(milliseconds=120, strength=0xb000):
+def vibrate(*args):
+    threading.Thread(target=rumble, args=args).start()
+
+
+def rumble(milliseconds=120, strength=0xb000):
     for name in glob.glob('/sys/class/input/event*/device/name'):
         with open(name) as file:
             if 'haptics' not in file.read():
@@ -206,7 +211,7 @@ def run():
         sensors.send(LOOKUP_SENSOR, MSG_LOOKUP, field(1, name.encode()) + b'\x10\x01\x18\x01')
 
     actions = {}
-    last = 0
+    last = {}
     for sensor, message, body in sensors.events():
         if sensor == LOOKUP_SENSOR and message == MSG_LOOKUP_REPLY:
             name = None
@@ -219,13 +224,14 @@ def run():
                         actions[uid] = GESTURES[name]
                         sensors.send(uid, MSG_ENABLE_ON_CHANGE)
         elif message in (MSG_GESTURE, MSG_TAP) and sensor in actions:
-            # A long chop is reported several times
-            if time.monotonic() - last > 1.5:
-                try:
-                    actions[sensor]()
-                except OSError as error:
-                    print(error, flush=True)
-            last = time.monotonic()
+            # The end of a gesture is often reported as another one
+            if time.monotonic() - last.get(sensor, 0) < 0.7:
+                continue
+            last[sensor] = time.monotonic()
+            try:
+                actions[sensor]()
+            except OSError as error:
+                print(error, flush=True)
 
 
 run()

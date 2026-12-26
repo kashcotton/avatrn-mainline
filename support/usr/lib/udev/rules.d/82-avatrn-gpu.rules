@@ -1,0 +1,2 @@
+# The GPU is too slow to speed up for short animations. It still turns off when nothing moves.
+ACTION=="add", SUBSYSTEM=="devfreq", KERNEL=="3d00000.gpu", ATTR{min_freq}="500000000"

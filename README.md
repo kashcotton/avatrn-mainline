@@ -3,8 +3,8 @@
 Mainline Linux for the Motorola Edge 2024 (`avatrn`, Snapdragon 7s Gen 2).
 
 This repository contains the kernel patches, device tree and build scripts needed to run a standard
-Linux distribution on the phone. The port is experimental. It boots from RAM with `fastboot boot`
-and does not support installation to internal storage.
+Linux distribution on the phone. The port is experimental. It runs from RAM with `fastboot boot`, or from
+internal storage next to Android.
 
 <p align="center">
   <img src="docs/ztos.png" width="260" alt="ztOS on the Motorola Edge 2024">
@@ -17,6 +17,7 @@ and does not support installation to internal storage.
 - [Requirements](#requirements)
 - [Building and booting](#building-and-booting)
 - [Desktop environments](#desktop-environments)
+- [Installing next to Android](#installing-next-to-android)
 - [Repository layout](#repository-layout)
 - [Contributing](#contributing)
 - [Support the project](#support-the-project)
@@ -49,7 +50,7 @@ Tested on the XT2405-1 with 8 GB of RAM. Other variants are untested.
 | Touchscreen | Working | Multi-touch |
 | GPU | Working | Adreno 710, OpenGL ES 3.2, requires Mesa 26.3 or newer |
 | USB | Working | Serial console and networking |
-| Internal storage | Disabled | Turned off in the device tree to protect existing data |
+| Internal storage | Working | Write-protected unless you install Linux |
 | Wi-Fi | Working | WCN6750, 2.4, 5 and 6 GHz |
 | Bluetooth | Partial | Finds devices, connections are untested |
 | Audio | Partial | Speakers and main microphone work. Earpiece, second microphone and USB-C headphones are untested |
@@ -59,8 +60,11 @@ Tested on the XT2405-1 with 8 GB of RAM. Other variants are untested.
 | Flashlight | Working | |
 | Moto gestures | Working | Chop twice for the flashlight, twist twice for the camera app. Tapping the back twice for a screenshot is untested |
 | Calls, SMS, mobile data | In progress | The modem starts and finds a network, not yet tested with a SIM card |
-| Cameras | Not working | |
-| Fingerprint, NFC | Not working | |
+| Ultrawide and front cameras | Partial | Raw pictures at 30 fps with libcamera. Not tested in a camera app, no autofocus |
+| Main camera | In progress | Detected, no picture yet |
+| NFC | In progress | The chip starts and looks for tags. Reading one is untested |
+| eSIM | Untested | |
+| Fingerprint | Not working | Controlled by TrustZone, may not be possible to support |
 
 Technical details are in [docs/hardware.md](docs/hardware.md).
 
@@ -80,7 +84,8 @@ Technical details are in [docs/hardware.md](docs/hardware.md).
 ## Building and booting
 
 > [!WARNING]
-> Do not flash the boot image. It has only been tested with `fastboot boot`.
+> Do not flash `build/avatrn-boot.img`. It is only meant for `fastboot boot`. To install Linux, see
+> [Installing next to Android](#installing-next-to-android).
 
 1. Clone the repository and download the kernel source and base patches:
 
@@ -134,9 +139,40 @@ To return to Android at any time, hold the power button until the phone restarts
 
 `scripts/load-rootfs.sh` copies a root filesystem to the phone's RAM and starts it. It accepts an
 EROFS image of an arm64 distribution that uses systemd, and adds `build/support.erofs` on top.
-Changes made while it is running are lost on reboot.
+Changes made while it is running are lost on reboot, unless you install it.
 
 Ubuntu Touch ports normally use the Android kernel, so it is not supported here.
+
+## Installing next to Android
+
+> [!CAUTION]
+> This writes to internal storage and has been tested on one phone. Back up your data first.
+> `scripts/uninstall.sh` is untested.
+
+Build a desktop, then run:
+
+```sh
+./scripts/install.sh build/nura.erofs
+```
+
+The script:
+
+- puts the system in space in the `super` partition that Android does not use. This includes 600 MB
+  for your files.
+- saves the recovery of the active slot to `build/stock/` and replaces it with Linux. Android's
+  recovery and `adb reboot fastboot` are not available while Linux is installed.
+- leaves Android and its data in place.
+
+To start Linux, open the bootloader menu with Power and Volume Down and choose Recovery Mode. The
+normal start option still goes to Android. Starting Linux from this menu has not been confirmed yet.
+`fastboot boot build/avatrn-installed.img` also starts it.
+
+Run the script again to update the system and keep your files. It stops without changing anything
+if the new image needs a different amount of space.
+
+An Android update can overwrite the space Linux uses, so do not install updates while Linux is
+installed. To remove Linux and restore the recovery, run `./scripts/uninstall.sh` and keep
+`build/stock/` until then.
 
 ## Repository layout
 
@@ -145,7 +181,7 @@ Ubuntu Touch ports normally use the Android kernel, so it is not supported here.
 | `patches/` | Kernel patches for Linux 6.18.55, applied after the SM6450 base patches |
 | `config/` | Kernel options, merged with the Nura SM6450 configuration |
 | `boot/` | Boot shim, image packer and initramfs scripts |
-| `scripts/` | Download, build and boot scripts |
+| `scripts/` | Download, build, boot and install scripts |
 | `support/`, `audio/` | Sound, sensor, modem and gesture setup, added to every desktop |
 | `desktops/` | Root filesystem builds |
 | `tools/` | Serial console helper |
@@ -167,9 +203,11 @@ model number and the kernel log (`dmesg`) when reporting a problem.
   that provides most of the SoC support
 - [ztOS](https://github.com/Zerone-Laboratories/ztOS)
 - [Nura](https://nura.eco)
+- David Heidelberg, for the C-PHY support in the camera driver
 - The Mesa freedreno and Linux MSM developers
 
 ## License
 
-GPL-2.0, unless a file states otherwise. See [LICENSE](LICENSE). Firmware is the property of
+GPL-2.0, unless a file states otherwise. See [LICENSE](LICENSE). The keypad font is made from Noto
+Sans and is under the [SIL Open Font License](support/usr/share/avatrn/fonts/OFL.txt). Firmware is the property of
 Motorola and Qualcomm and is not distributed in this repository.

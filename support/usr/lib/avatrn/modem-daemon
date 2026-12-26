@@ -1,0 +1,21 @@
+#!/bin/sh
+# KDE's modem daemon only reads the IMEI when it starts, and without a SIM card ModemManager
+# needs almost a minute to find the modem. Start the daemon again once the modem is there.
+daemon=/usr/lib/libexec/modem-daemon
+found() { mmcli -L 2>/dev/null | grep -q /Modem/; }
+
+if ! found; then
+	$daemon &
+	pid=$!
+	trap 'kill $pid; exit 0' TERM INT
+	for i in $(seq 90); do
+		sleep 2
+		found && break
+	done
+	found || { wait $pid; exit; }
+	sleep 1
+	kill $pid
+	wait $pid
+	trap - TERM INT
+fi
+exec $daemon

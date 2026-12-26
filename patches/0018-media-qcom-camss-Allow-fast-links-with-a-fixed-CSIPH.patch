@@ -1,0 +1,27 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kash Cotton <254971883+kashcotton@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 22:55:36 -0800
+Subject: [PATCH] media: qcom: camss: Allow fast links with a fixed CSIPHY
+ timer clock
+
+The timer clock of the SM6450 has one rate, which was compared with the
+link frequency. That refused sensors above 1.14 GHz.
+---
+ drivers/media/platform/qcom/camss/camss-csiphy.c | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/drivers/media/platform/qcom/camss/camss-csiphy.c b/drivers/media/platform/qcom/camss/camss-csiphy.c
+index 79479ab..1f5599e 100644
+--- a/drivers/media/platform/qcom/camss/camss-csiphy.c
++++ b/drivers/media/platform/qcom/camss/camss-csiphy.c
+@@ -163,6 +163,10 @@ static int csiphy_set_clock_rates(struct csiphy_device *csiphy)
+ 				if (min_rate < clock->freq[j])
+ 					break;
+ 
++			/* A clock with a single rate can't follow the link */
++			if (j == clock->nfreqs && clock->nfreqs == 1)
++				j = 0;
++
+ 			if (j == clock->nfreqs) {
+ 				dev_err(dev,
+ 					"Pixel clock is too high for CSIPHY\n");

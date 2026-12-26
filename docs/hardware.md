@@ -101,12 +101,34 @@ triggered through SDAM 46 of the PMK8350.
   `modemst2`, `fsg` and `fsc`. Changes stay in memory, the partitions are never written.
 - SIM slot 1 is the tray, 2 is the eSIM.
 
+- Without a SIM it takes ModemManager about a minute after the start to show the modem.
+
+## ADSP services
+
+Sound, battery status and charging all go through the ADSP. It says hello as soon as its channel
+opens, and `qrtr-smd` dropped that if the driver was still in its probe function. On those boots
+there is no sound card and the battery is at 0%. There is a patch for it.
+
+## Cameras
+
+| Camera | Sensor | Bus | Link |
+|---|---|---|---|
+| Main | Sony IMX896 | `cci0_i2c1`, `0x10` | CSIPHY1, C-PHY, 3 trios |
+| Ultrawide | GalaxyCore GC13A2 | `cci0_i2c0`, `0x39` | CSIPHY0, D-PHY, 4 lanes |
+| Front | Samsung S5KJD1 | `cci1_i2c1`, `0x10` | CSIPHY3, D-PHY, 4 lanes |
+
+- Most of their supplies come from a WL2864C on `i2c2`, `0x29`.
+- One driver, `table-sensor`, handles all three. The register tables are the ones Android uses.
+- The Bayer order is GBRG for the ultrawide camera and GRBG for the front one.
+- libcamera needs `CONFIG_DMABUF_HEAPS_SYSTEM`. The CMA area is too small for its buffers.
+- The main camera sends data, but the VFE reports an input data violation and no frame arrives.
+- Reading the CSID and VFE registers through `/dev/mem` while streaming reset the phone.
+
+## NFC
+
+An ST54J at `a80000`, address `0x08`, that speaks plain NCI. It can send idle bytes (`0x7e`) before a frame,
+so they have to be skipped.
+
 ## Not started
 
-| Part | Chip |
-|---|---|
-| Main camera | Sony IMX896 |
-| Ultrawide camera | Samsung S5KJD1 |
-| Front camera | GalaxyCore GC13A2 |
-| NFC | ST54J |
-| Fingerprint | Goodix, behind TrustZone |
+The fingerprint reader is a Goodix one behind TrustZone.

@@ -1,0 +1,130 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kash Cotton <254971883+kashcotton@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 22:55:35 -0800
+Subject: [PATCH] net: qrtr: smd: Keep packets that arrive before probe
+ finishes
+
+The channel is open before probe runs. If the remote processor sent its
+hello in that window it was dropped, and none of its services showed up
+until the next reboot. On the Motorola Edge 2024 this left some boots
+without sound or battery status.
+---
+ net/qrtr/smd.c | 77 ++++++++++++++++++++++++++++++++++++++++++++------
+ 1 file changed, 69 insertions(+), 8 deletions(-)
+
+diff --git a/net/qrtr/smd.c b/net/qrtr/smd.c
+index c91bf03..aa2a87a 100644
+--- a/net/qrtr/smd.c
++++ b/net/qrtr/smd.c
+@@ -16,15 +16,72 @@ struct qrtr_smd_dev {
+ 	struct device *dev;
+ };
+ 
++/* Packets that arrived after the channel opened but before probe finished */
++struct qrtr_smd_early {
++	struct list_head node;
++	struct rpmsg_device *rpdev;
++	int len;
++	u8 data[] __counted_by(len);
++};
++
++static LIST_HEAD(qrtr_smd_early_list);
++static DEFINE_SPINLOCK(qrtr_smd_early_lock);
++
++static int qcom_smd_qrtr_keep(struct rpmsg_device *rpdev, void *data, int len)
++{
++	struct qrtr_smd_early *pkt;
++
++	pkt = kmalloc(struct_size(pkt, data, len), GFP_ATOMIC);
++	if (!pkt)
++		return -ENOMEM;
++
++	pkt->rpdev = rpdev;
++	pkt->len = len;
++	memcpy(pkt->data, data, len);
++	list_add_tail(&pkt->node, &qrtr_smd_early_list);
++
++	return 0;
++}
++
++/* Deliver the early packets, or drop them if qdev is an error */
++static void qcom_smd_qrtr_start(struct rpmsg_device *rpdev,
++				struct qrtr_smd_dev *qdev)
++{
++	struct qrtr_smd_early *pkt, *tmp;
++	unsigned long flags;
++
++	spin_lock_irqsave(&qrtr_smd_early_lock, flags);
++	list_for_each_entry_safe(pkt, tmp, &qrtr_smd_early_list, node) {
++		if (pkt->rpdev != rpdev)
++			continue;
++		if (!IS_ERR(qdev))
++			qrtr_endpoint_post(&qdev->ep, pkt->data, pkt->len);
++		list_del(&pkt->node);
++		kfree(pkt);
++	}
++	dev_set_drvdata(&rpdev->dev, qdev);
++	spin_unlock_irqrestore(&qrtr_smd_early_lock, flags);
++}
++
+ /* from smd to qrtr */
+ static int qcom_smd_qrtr_callback(struct rpmsg_device *rpdev,
+ 				  void *data, int len, void *priv, u32 addr)
+ {
+ 	struct qrtr_smd_dev *qdev = dev_get_drvdata(&rpdev->dev);
+-	int rc;
+-
+-	if (!qdev)
+-		return -EAGAIN;
++	unsigned long flags;
++	int rc = 0;
++
++	if (!qdev) {
++		spin_lock_irqsave(&qrtr_smd_early_lock, flags);
++		qdev = dev_get_drvdata(&rpdev->dev);
++		if (!qdev)
++			rc = qcom_smd_qrtr_keep(rpdev, data, len);
++		spin_unlock_irqrestore(&qrtr_smd_early_lock, flags);
++		if (!qdev)
++			return rc;
++	}
++	if (IS_ERR(qdev))
++		return PTR_ERR(qdev);
+ 
+ 	rc = qrtr_endpoint_post(&qdev->ep, data, len);
+ 	if (rc == -EINVAL) {
+@@ -62,18 +119,22 @@ static int qcom_smd_qrtr_probe(struct rpmsg_device *rpdev)
+ 	int rc;
+ 
+ 	qdev = devm_kzalloc(&rpdev->dev, sizeof(*qdev), GFP_KERNEL);
+-	if (!qdev)
++	if (!qdev) {
++		qcom_smd_qrtr_start(rpdev, ERR_PTR(-ENOMEM));
+ 		return -ENOMEM;
++	}
+ 
+ 	qdev->channel = rpdev->ept;
+ 	qdev->dev = &rpdev->dev;
+ 	qdev->ep.xmit = qcom_smd_qrtr_send;
+ 
+ 	rc = qrtr_endpoint_register(&qdev->ep, QRTR_EP_NID_AUTO);
+-	if (rc)
++	if (rc) {
++		qcom_smd_qrtr_start(rpdev, ERR_PTR(rc));
+ 		return rc;
++	}
+ 
+-	dev_set_drvdata(&rpdev->dev, qdev);
++	qcom_smd_qrtr_start(rpdev, qdev);
+ 
+ 	dev_dbg(&rpdev->dev, "Qualcomm SMD QRTR driver probed\n");
+ 
+@@ -86,7 +147,7 @@ static void qcom_smd_qrtr_remove(struct rpmsg_device *rpdev)
+ 
+ 	qrtr_endpoint_unregister(&qdev->ep);
+ 
+-	dev_set_drvdata(&rpdev->dev, NULL);
++	dev_set_drvdata(&rpdev->dev, ERR_PTR(-ENODEV));
+ }
+ 
+ static const struct rpmsg_device_id qcom_smd_qrtr_smd_match[] = {

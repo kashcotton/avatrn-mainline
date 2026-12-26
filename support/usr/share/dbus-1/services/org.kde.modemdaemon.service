@@ -1,0 +1,5 @@
+# The original starts a second modem daemon, without the IMEI
+[D-BUS Service]
+Name=org.kde.telephony
+Exec=/bin/false
+SystemdService=app-org.kde.modem.daemon@autostart.service

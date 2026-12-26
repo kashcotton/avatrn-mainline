@@ -13,4 +13,7 @@ over SSH, put your public key in `build/authorized_keys` before building the ima
 To get a different interface, set `UI`, for example `UI=phosh`. Only Plasma Mobile has been tested.
 
 `iio-sensor-proxy-delay.patch` makes the screen wait until you hold the phone still before it
-rotates.
+rotates. `plasma-mobile-status-bar.patch` lines up the status bar with the camera hole, and
+`plasma-dialer-imei.patch` makes the IMEI fit on the screen and adds a button to copy it.
+
+Waydroid is in the image, but it hasn't been tested.

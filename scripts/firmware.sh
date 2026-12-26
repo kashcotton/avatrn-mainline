@@ -36,15 +36,6 @@ adb pull /vendor/firmware/aw882xx_acf.bin firmware/aw88261_acf.bin
 # Carrier settings for the modem
 adb pull $image/modem_pr firmware/
 
-# The modem's own storage. This has your IMEI and radio calibration in it, so don't share it,
-# or a support.erofs made with it.
-slot=$(adb shell getprop ro.boot.slot_suffix | tr -d '\r')
-mkdir -p firmware/rmtfs
-chmod 700 firmware/rmtfs
-for p in modemst1:modem_fs1 modemst2:modem_fs2 "fsg$slot:modem_fsg" fsc:modem_fsc; do
-	adb exec-out "cat /dev/block/by-name/${p%%:*}" > "firmware/rmtfs/${p##*:}"
-done
-
 # Sensor settings and calibration
 hexagonfs=firmware/hexagonfs
 mkdir -p $hexagonfs/sensors $hexagonfs/socinfo

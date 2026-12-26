@@ -9,6 +9,7 @@ UI=${UI:-plasma-mobile}
 RELEASE=v26.12
 ALPINE=v3.25
 SENSOR_PROXY=3.9
+DIALER=6.8.4
 PMBOOTSTRAP=1766d7e3661764f159cc9d9dc01f9ea8747582e0
 
 if [ ! -f /.dockerenv ]; then
@@ -56,14 +57,14 @@ apk() { sbin/apk.static --root $r --arch aarch64 --cache-dir /b "$@"; }
 # The apps Nura suggests for the interface
 case $UI in
 plasma-mobile) apps="dolphin kclock krecorder kweather plasma-camera plasma-dialer plasma-mobile-sounds
-	plasma-phonebook qmlkonsole spacebar spectacle ttyescape vvmplayer angelfish" ;;
+	plasma-phonebook qmlkonsole spacebar spectacle ttyescape vvmplayer angelfish lpa-gtk" ;;
 esac
 
 apk add --initdb postmarketos-baselayout
 apk add postmarketos-base postmarketos-base-systemd "postmarketos-ui-$UI" \
 	soc-qcom soc-qcom-modem hexagonrpcd iio-sensor-proxy \
 	networkmanager wpa_supplicant bluez mesa-dri-gallium mesa-egl mesa-gles mesa-vulkan-freedreno \
-	alsa-utils alsa-ucm-conf iw openssh $apps
+	alsa-utils alsa-ucm-conf iw openssh neard waydroid $apps
 
 # Login: user, password 147147, which is also the PIN
 chroot $r adduser -D -u 10000 user
@@ -86,6 +87,10 @@ if [ -f /w/build/authorized_keys ]; then
 	chmod 700 $r/root/.ssh
 fi
 
+# Line up the status bar and keep it away from the camera. Without "prefer" in its qmldir, the shell
+# reads these files and not the copies inside its library.
+patch -p1 -d $r/usr/lib/qt6/qml/org/kde/plasma/private/mobileshell < $here/plasma-mobile-status-bar.patch
+
 # Without the patch the screen rotates several times while you shake the phone for a gesture
 d=/build-fs
 mkdir -p $d/etc/apk $d/usr/bin $d/usr/lib $d/src $d/tmp
@@ -95,18 +100,36 @@ ln -s bin $d/usr/sbin
 cp -r $r/etc/apk/keys $r/etc/apk/repositories $d/etc/apk/
 sbin/apk.static --root $d --arch aarch64 --cache-dir /b --initdb add \
 	gcc musl-dev meson glib-dev libgudev-dev polkit-dev libssc-dev
-curl -fsSL --retry 5 https://gitlab.freedesktop.org/hadess/iio-sensor-proxy/-/archive/$SENSOR_PROXY/iio-sensor-proxy-$SENSOR_PROXY.tar.gz |
-	tar xz --strip-components=1 -C $d/src
+curl -fsSL --retry 5 -o iio-sensor-proxy.tar.gz https://distfiles.alpinelinux.org/distfiles/$ALPINE/iio-sensor-proxy-$SENSOR_PROXY.tar.gz
+echo "af5edd307dcfa52dc3a242d13b7cc756e90a71640caf332efbad960e21649ae4  iio-sensor-proxy.tar.gz" | sha256sum -c
+tar xzf iio-sensor-proxy.tar.gz --strip-components=1 -C $d/src
 patch -p1 -d $d/src < $here/iio-sensor-proxy-delay.patch
 mount --rbind /dev $d/dev
 mount -t proc proc $d/proc
 chroot $d sh -c 'cd /src && meson setup --prefix=/usr -Dssc-support=enabled build && ninja -C build src/iio-sensor-proxy'
+
+# Without the patch the IMEI doesn't fit on the screen
+if [ -e $r/usr/bin/plasma-dialer ]; then
+	sbin/apk.static --root $d --arch aarch64 --cache-dir /b add \
+		g++ extra-cmake-modules samurai callaudiod-dev kcontacts-dev kcoreaddons-dev kdbusaddons-dev \
+		ki18n-dev kio-dev kirigami-addons-dev knotifications-dev kpeople-dev libphonenumber-dev \
+		modemmanager-qt-dev pulseaudio-qt-dev qt6-qtbase-dev qt6-qtdeclarative-dev
+	curl -fsSL --retry 5 -o plasma-dialer.tar.xz https://download.kde.org/stable/plasma/$DIALER/plasma-dialer-$DIALER.tar.xz
+	echo "60b810a99fe381f7e73ca44f8ebb80077f7353f32d9e34e5798ebba4117ee75f10dbd8de91c62c41c653e48cc8d442c260b37f6ea5f6a37584c00f864e470178  plasma-dialer.tar.xz" | sha512sum -c
+	mkdir $d/dialer
+	tar xJf plasma-dialer.tar.xz --strip-components=1 -C $d/dialer
+	patch -p1 -d $d/dialer < $here/plasma-dialer-imei.patch
+	chroot $d sh -c 'cd /dialer && cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_INSTALL_LIBDIR=lib && cmake --build build --target plasma-dialer'
+	install -m755 "$(find $d/dialer/build -name plasma-dialer -type f -perm -u+x)" $r/usr/bin/plasma-dialer
+	llvm-strip $r/usr/bin/plasma-dialer
+fi
+
 umount -l $d/proc $d/dev
 install -m755 $d/src/build/src/iio-sensor-proxy "$r$(chroot $r apk info -qL iio-sensor-proxy | sed -n 's|^|/|; /lib.*\/iio-sensor-proxy$/p')"
 
 umount -l $r/proc $r/dev
 rm -f "$out"
-mkfs.erofs -zzstd,level=6 -C131072 -T0 --workers="$(nproc)" \
+mkfs.erofs -zzstd,level=12 -C131072 -T0 --workers="$(nproc)" \
 	--exclude-regex='^var/cache/apk/.+' --exclude-regex='^boot/.+' --exclude-regex='^usr/lib/modules/.+' \
 	"$out" $r
 chown --reference=/w "$out"

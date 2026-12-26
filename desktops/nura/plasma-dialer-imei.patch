@@ -1,0 +1,80 @@
+--- a/plasma-dialer/src/qml/ImeiSheet.qml
++++ b/plasma-dialer/src/qml/ImeiSheet.qml
+@@ -6,28 +6,65 @@
+ import QtQuick.Layouts
+ import org.kde.kirigami as Kirigami
+ 
+-Kirigami.OverlaySheet {
++Kirigami.Dialog {
+     id: imeiSheet
+ 
+     property var imeis: []
++    property int copiedIndex: -1
++
++    title: i18np("IMEI", "IMEIs", imeiSheet.imeis.length)
++    standardButtons: Controls.Dialog.Close
++    padding: Kirigami.Units.largeSpacing
++    preferredWidth: Math.min(applicationWindow().width - Kirigami.Units.gridUnit * 2, Kirigami.Units.gridUnit * 22)
++    onOpened: copiedIndex = -1
+ 
+     ColumnLayout {
+-        id: columnLayout
+-
+-        spacing: Kirigami.Units.largeSpacing * 5
+-        Layout.fillWidth: true
++        spacing: Kirigami.Units.largeSpacing
+ 
+         Controls.Label {
+             Layout.fillWidth: true
++            visible: imeiSheet.imeis.length === 0
+             wrapMode: Text.WordWrap
+-            font.family: "monospace"
+-            text: imeis.length === 0 ? i18n("No IMEIs found") : imeis.join("\n")
++            text: i18n("No IMEIs found")
+         }
+ 
++        Repeater {
++            model: imeiSheet.imeis
++
++            RowLayout {
++                id: row
++
++                required property int index
++                required property string modelData
++
++                spacing: Kirigami.Units.smallSpacing
++
++                TextEdit {
++                    id: number
++
++                    Layout.fillWidth: true
++                    readOnly: true
++                    selectByMouse: true
++                    inputMethodHints: Qt.ImhNoPredictiveText
++                    wrapMode: TextEdit.WrapAnywhere
++                    text: row.modelData
++                    color: Kirigami.Theme.textColor
++                    selectionColor: Kirigami.Theme.highlightColor
++                    selectedTextColor: Kirigami.Theme.highlightedTextColor
++                    font.pixelSize: Math.round(Kirigami.Theme.defaultFont.pixelSize * 1.2)
++                }
++
++                Controls.ToolButton {
++                    icon.name: imeiSheet.copiedIndex === row.index ? "checkmark" : "edit-copy"
++                    text: imeiSheet.copiedIndex === row.index ? i18n("Copied") : i18n("Copy")
++                    onClicked: {
++                        number.selectAll();
++                        number.copy();
++                        number.deselect();
++                        imeiSheet.copiedIndex = row.index;
++                    }
++                }
++            }
++        }
+     }
+-
+-    header: Kirigami.Heading {
+-        text: i18np("IMEI", "IMEIs", imeiSheet.imeis.length)
+-    }
+-
+ }

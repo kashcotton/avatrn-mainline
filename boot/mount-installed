@@ -1,0 +1,37 @@
+#!/bin/busybox sh
+# Mount the system that scripts/install.sh put inside Android's super partition on /newroot.
+# Changes are kept in linux_data. Every other partition stays read-only.
+super=
+for part in /sys/block/sd*/sd*; do
+	. "$part/uevent"
+	[ "$PARTNAME" = super ] && super=${part##*/}
+done
+[ -n "$super" ] || { echo "no super partition"; exit 1; }
+
+disk=${super%%[0-9]*}
+for part in /sys/block/$disk/$disk*; do
+	blockdev --setro "/dev/${part##*/}" || exit 1
+done
+blockdev --setrw "/dev/$disk" && blockdev --setrw "/dev/$super" || exit 1
+for part in /sys/block/$disk/$disk*; do
+	[ "${part##*/}" = "$super" ] || [ "$(cat "$part/ro")" = 1 ] || exit 1
+done
+
+root= support= data=
+map-super "/dev/$super" linux_ > /run/linux-partitions || exit 1
+while read -r name dev; do
+	case $name in
+	linux_root) root=$dev ;;
+	linux_support) support=$dev ;;
+	linux_data) data=$dev ;;
+	esac
+done < /run/linux-partitions
+[ -n "$root" ] && [ -n "$support" ] && [ -n "$data" ] || { echo "incomplete installation"; exit 1; }
+
+mkdir -p /lower /support /rw /newroot
+mount -t erofs -o ro "$root" /lower &&
+	mount -t erofs -o ro "$support" /support &&
+	mount -t ext4 -o noatime "$data" /rw || exit 1
+mkdir -p /rw/up /rw/work
+mount -t overlay -o lowerdir=/support:/lower,upperdir=/rw/up,workdir=/rw/work root /newroot || exit 1
+for m in proc sys dev; do mount --bind /$m /newroot/$m; done

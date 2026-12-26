@@ -29,20 +29,32 @@ ln -s $g/functions/acm.0 $g/configs/c.1/
 ln -s $g/functions/ncm.0 $g/configs/c.1/
 
 i=0
-while [ $i -lt 60 ]; do
+while [ $i -lt 600 ]; do
 	udc=$(ls /sys/class/udc 2>/dev/null | head -n1)
 	if [ -n "$udc" ]; then
 		echo "$udc" >$g/UDC && echo "avatrn: USB is up on $udc" >/dev/kmsg
 		break
 	fi
-	sleep 1
+	sleep 0.1
 	i=$((i+1))
 done
 [ -n "$udc" ] || echo "avatrn: no USB controller" >/dev/kmsg
 ifconfig usb0 172.16.42.1 netmask 255.255.255.0 up 2>/dev/null
 
+lock-storage || reboot -f
+
+installed=
+if grep -q avatrn.root=ufs /proc/cmdline; then
+	if mount-installed 2>/dev/kmsg; then
+		installed=1
+		touch /run/go
+	else
+		echo "avatrn: can't start the installed system" >/dev/kmsg
+	fi
+fi
+
 # Go back to Android after 10 minutes unless /run/hold exists
-( sleep 600; [ -e /run/hold ] || reboot -f ) &
+[ -n "$installed" ] || ( sleep 600; [ -e /run/hold ] || reboot -f ) &
 
 ( while :; do
 	[ -c /dev/ttyGS0 ] && setsid sh -c 'exec sh -l </dev/ttyGS0 >/dev/ttyGS0 2>&1'
@@ -50,10 +62,12 @@ ifconfig usb0 172.16.42.1 netmask 255.255.255.0 up 2>/dev/null
 done ) &
 
 # Switch to the real root filesystem once mount-rootfs has run and /run/go exists
-while [ ! -e /run/go ]; do sleep 1; done
+while [ ! -e /run/go ]; do sleep 0.2; done
+# Again, in case a disk was slow to show up
+[ -n "$installed" ] || lock-storage || reboot -f
 dmesg -n 4
 kill -9 -1
-sleep 1
+sleep 0.1
 umount /sys/kernel/debug 2>/dev/null
 for m in proc dev sys; do
 	umount -l /newroot/$m 2>/dev/null

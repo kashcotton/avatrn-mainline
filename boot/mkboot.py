@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Pack the shim, device tree and kernel into a boot image for fastboot.
 
-usage: mkboot.py Image board.dtb out.img
+usage: mkboot.py Image board.dtb out.img [ufs]
+
+With "ufs" it starts the installed system, otherwise it waits for one to be copied to RAM.
 """
 import gzip
 import os
@@ -37,6 +39,13 @@ def main():
         kernel = f.read()
     with open(dtb, 'rb') as f:
         tree = f.read()
+    if sys.argv[4:] == ['ufs']:
+        assert tree.count(b'avatrn.root=ram') == 1
+        tree = tree.replace(b'avatrn.root=ram', b'avatrn.root=ufs')
+        # Printing everything on the screen is slow. The length has to stay the same.
+        verbose = b'earlycon=efifb keep_bootcon console=tty0 loglevel=7 printk.devkmsg=on'
+        assert tree.count(verbose) == 1
+        tree = tree.replace(verbose, b'console=tty0 loglevel=4'.ljust(len(verbose)))
     assert kernel[56:60] == b'ARM\x64', 'not an arm64 Image'
     assert DTB_OFFSET + len(tree) <= KERNEL_OFFSET
 

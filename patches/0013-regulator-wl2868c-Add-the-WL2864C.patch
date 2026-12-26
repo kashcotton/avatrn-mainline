@@ -1,0 +1,63 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kash Cotton <254971883+kashcotton@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 22:55:35 -0800
+Subject: [PATCH] regulator: wl2868c: Add the WL2864C
+
+It supplies the cameras of the Motorola Edge 2024.
+---
+ drivers/regulator/wl2868c-regulator.c | 28 ++++++++++++++++++++++++++-
+ 1 file changed, 27 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/regulator/wl2868c-regulator.c b/drivers/regulator/wl2868c-regulator.c
+index 8ee7cbd..9e435b8 100644
+--- a/drivers/regulator/wl2868c-regulator.c
++++ b/drivers/regulator/wl2868c-regulator.c
+@@ -107,6 +107,23 @@ static const struct regulator_desc et5907_regulators[] = {
+ 	WL2868C_LDO(ET5907, 7, "vin7", 1200000, 10000, 256, 0xff, 500),
+ };
+ 
++/* The WL2864C has the same registers, without the system enable, and other steps */
++static const struct regulator_desc wl2864c_regulators[] = {
++	WL2868C_LDO(WL2868C, 1, "vin12", 600000, 12500, 97, 0xff, 500),
++	WL2868C_LDO(WL2868C, 2, "vin12", 600000, 12500, 97, 0xff, 500),
++	WL2868C_LDO(WL2868C, 3, "vin34", 1200000, 12500, 249, 0xff, 500),
++	WL2868C_LDO(WL2868C, 4, "vin34", 1200000, 12500, 249, 0xff, 500),
++	WL2868C_LDO(WL2868C, 5, "vin5", 1200000, 12500, 249, 0xff, 500),
++	WL2868C_LDO(WL2868C, 6, "vin6", 1200000, 12500, 249, 0xff, 500),
++	WL2868C_LDO(WL2868C, 7, "vin7", 1200000, 12500, 249, 0xff, 500),
++};
++
++/* What Android writes before it uses the WL2864C. The last one turns all LDOs off. */
++static const struct reg_sequence wl2864c_init[] = {
++	{ 0x01, 0x40 }, { 0x02, 0x00 }, { 0x0a, 0x00 }, { 0x0b, 0x00 },
++	{ 0x0c, 0x00 }, { 0x0d, 0x00 }, { 0x0f, 0x00 }, { WL2868C_LDO_EN, 0x00 },
++};
++
+ static const struct regmap_config wl2868c_regmap_config = {
+ 	.reg_bits = 8,
+ 	.val_bits = 8,
+@@ -196,7 +213,15 @@ static int wl2868c_probe(struct i2c_client *client)
+ 		usleep_range(1000, 2000);
+ 	}
+ 
+-	ret = wl2868c_detect(client, &descs, &regmap);
++	if (of_device_is_compatible(dev->of_node, "willsemi,wl2864c")) {
++		descs = wl2864c_regulators;
++		regmap = devm_regmap_init_i2c(client, &wl2868c_regmap_config);
++		if (IS_ERR(regmap))
++			return PTR_ERR(regmap);
++		ret = regmap_multi_reg_write(regmap, wl2864c_init, ARRAY_SIZE(wl2864c_init));
++	} else {
++		ret = wl2868c_detect(client, &descs, &regmap);
++	}
+ 	if (ret)
+ 		return ret;
+ 
+@@ -224,6 +249,7 @@ static int wl2868c_probe(struct i2c_client *client)
+ 
+ static const struct of_device_id wl2868c_of_match[] = {
+ 	{ .compatible = "willsemi,wl2868c" },
++	{ .compatible = "willsemi,wl2864c" },
+ 	{ }
+ };
+ MODULE_DEVICE_TABLE(of, wl2868c_of_match);

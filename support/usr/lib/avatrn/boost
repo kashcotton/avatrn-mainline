@@ -1,0 +1,7 @@
+#!/bin/sh
+# Keep the desktop on the fast cores, or it misses more than a third of the frames at 144 Hz.
+# New threads and child processes get the same setting.
+for pid in "$@" $(pgrep -P "$1"); do
+	uclampset -a -m 600 -p "$pid" >/dev/null
+done
+exit 0

@@ -1,0 +1,237 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kash Cotton <254971883+kashcotton@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 22:55:35 -0800
+Subject: [PATCH] nfc: Add a driver for the ST21NFC and ST54
+
+---
+ drivers/nfc/Kconfig   |  10 +++
+ drivers/nfc/Makefile  |   1 +
+ drivers/nfc/st21nfc.c | 189 ++++++++++++++++++++++++++++++++++++++++++
+ 3 files changed, 200 insertions(+)
+ create mode 100644 drivers/nfc/st21nfc.c
+
+diff --git a/drivers/nfc/Kconfig b/drivers/nfc/Kconfig
+index 288c6f1..7bd2c6d 100644
+--- a/drivers/nfc/Kconfig
++++ b/drivers/nfc/Kconfig
+@@ -49,6 +49,16 @@ config NFC_PORT100
+ 
+ 	  If unsure, say N.
+ 
++config NFC_ST21NFC
++	tristate "STMicroelectronics ST21NFC and ST54 NFC driver"
++	depends on I2C && NFC_NCI
++	help
++	  This adds support for NCI controllers like the ST21NFCD and the
++	  ST54J on an I2C bus.
++
++	  To compile this driver as a module, choose M here: the module
++	  will be called st21nfc.
++
+ config NFC_VIRTUAL_NCI
+ 	tristate "NCI device simulator driver"
+ 	depends on NFC_NCI
+diff --git a/drivers/nfc/Makefile b/drivers/nfc/Makefile
+index 7b1bfde..63b43e8 100644
+--- a/drivers/nfc/Makefile
++++ b/drivers/nfc/Makefile
+@@ -18,3 +18,4 @@ obj-$(CONFIG_NFC_NXP_NCI)	+= nxp-nci/
+ obj-$(CONFIG_NFC_S3FWRN5)	+= s3fwrn5/
+ obj-$(CONFIG_NFC_ST95HF)	+= st95hf/
+ obj-$(CONFIG_NFC_VIRTUAL_NCI)	+= virtual_ncidev.o
++obj-$(CONFIG_NFC_ST21NFC)	+= st21nfc.o
+diff --git a/drivers/nfc/st21nfc.c b/drivers/nfc/st21nfc.c
+new file mode 100644
+index 0000000..98940e7
+--- /dev/null
++++ b/drivers/nfc/st21nfc.c
+@@ -0,0 +1,189 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * STMicroelectronics ST21NFC and ST54 NFC controllers on I2C
++ *
++ * They use plain NCI. The interrupt line stays high while there is something to read, and the chip
++ * sends 0x7e when it's read without having anything to say.
++ */
++
++#include <linux/delay.h>
++#include <linux/gpio/consumer.h>
++#include <linux/i2c.h>
++#include <linux/interrupt.h>
++#include <linux/module.h>
++#include <net/nfc/nci_core.h>
++
++#define ST21NFC_IDLE		0x7e
++#define ST21NFC_MAX_FRAME	(NCI_CTRL_HDR_SIZE + 255)
++#define ST21NFC_PROTOCOLS	(NFC_PROTO_JEWEL_MASK | NFC_PROTO_MIFARE_MASK | \
++				 NFC_PROTO_FELICA_MASK | NFC_PROTO_ISO14443_MASK | \
++				 NFC_PROTO_ISO14443_B_MASK | NFC_PROTO_ISO15693_MASK | \
++				 NFC_PROTO_NFC_DEP_MASK)
++
++struct st21nfc {
++	struct i2c_client *client;
++	struct gpio_desc *reset;
++	struct nci_dev *ndev;
++};
++
++static int st21nfc_open(struct nci_dev *ndev)
++{
++	struct st21nfc *nfc = nci_get_drvdata(ndev);
++
++	gpiod_set_value_cansleep(nfc->reset, 1);
++	msleep(20);
++	gpiod_set_value_cansleep(nfc->reset, 0);
++	enable_irq(nfc->client->irq);
++	msleep(50);
++
++	return 0;
++}
++
++static int st21nfc_close(struct nci_dev *ndev)
++{
++	struct st21nfc *nfc = nci_get_drvdata(ndev);
++
++	disable_irq(nfc->client->irq);
++
++	return 0;
++}
++
++static int st21nfc_send(struct nci_dev *ndev, struct sk_buff *skb)
++{
++	struct st21nfc *nfc = nci_get_drvdata(ndev);
++	int ret, tries = 3;
++
++	/* It doesn't answer while it wakes up or has something to say */
++	do {
++		ret = i2c_master_send(nfc->client, skb->data, skb->len);
++		if (ret == skb->len)
++			break;
++		usleep_range(2000, 4000);
++	} while (--tries);
++
++	if (ret != skb->len)
++		return ret < 0 ? ret : -EREMOTEIO;
++
++	consume_skb(skb);
++
++	return 0;
++}
++
++static irqreturn_t st21nfc_irq(int irq, void *data)
++{
++	struct st21nfc *nfc = data;
++	struct i2c_client *client = nfc->client;
++	u8 header[NCI_CTRL_HDR_SIZE];
++	struct sk_buff *skb;
++	int idle, ret;
++
++	ret = i2c_master_recv(client, header, sizeof(header));
++	if (ret != sizeof(header)) {
++		dev_err_ratelimited(&client->dev, "failed to read a header: %d\n", ret);
++		usleep_range(1000, 2000);
++		return IRQ_HANDLED;
++	}
++	/* Idle bytes can also come before a frame */
++	for (idle = 0; idle < sizeof(header) && header[idle] == ST21NFC_IDLE; idle++)
++		;
++	if (idle == sizeof(header))
++		return IRQ_HANDLED;
++	if (idle) {
++		memmove(header, header + idle, sizeof(header) - idle);
++		ret = i2c_master_recv(client, header + sizeof(header) - idle, idle);
++		if (ret != idle) {
++			dev_err_ratelimited(&client->dev, "failed to read a header: %d\n", ret);
++			return IRQ_HANDLED;
++		}
++	}
++
++	skb = nci_skb_alloc(nfc->ndev, sizeof(header) + header[2], GFP_KERNEL);
++	if (!skb)
++		return IRQ_HANDLED;
++	skb_put_data(skb, header, sizeof(header));
++
++	if (header[2]) {
++		ret = i2c_master_recv(client, skb_put(skb, header[2]), header[2]);
++		if (ret != header[2]) {
++			dev_err_ratelimited(&client->dev, "failed to read a frame: %d\n", ret);
++			kfree_skb(skb);
++			return IRQ_HANDLED;
++		}
++	}
++
++	nci_recv_frame(nfc->ndev, skb);
++
++	return IRQ_HANDLED;
++}
++
++static const struct nci_ops st21nfc_ops = {
++	.open = st21nfc_open,
++	.close = st21nfc_close,
++	.send = st21nfc_send,
++};
++
++static int st21nfc_probe(struct i2c_client *client)
++{
++	struct device *dev = &client->dev;
++	struct st21nfc *nfc;
++	int ret;
++
++	nfc = devm_kzalloc(dev, sizeof(*nfc), GFP_KERNEL);
++	if (!nfc)
++		return -ENOMEM;
++	nfc->client = client;
++	i2c_set_clientdata(client, nfc);
++
++	nfc->reset = devm_gpiod_get(dev, "reset", GPIOD_OUT_LOW);
++	if (IS_ERR(nfc->reset))
++		return dev_err_probe(dev, PTR_ERR(nfc->reset), "failed to get the reset GPIO\n");
++
++	nfc->ndev = nci_allocate_device(&st21nfc_ops, ST21NFC_PROTOCOLS, 0, 0);
++	if (!nfc->ndev)
++		return -ENOMEM;
++	nci_set_parent_dev(nfc->ndev, dev);
++	nci_set_drvdata(nfc->ndev, nfc);
++
++	ret = devm_request_threaded_irq(dev, client->irq, NULL, st21nfc_irq,
++					IRQF_ONESHOT | IRQF_NO_AUTOEN, "st21nfc", nfc);
++	if (ret)
++		goto err_free;
++
++	ret = nci_register_device(nfc->ndev);
++	if (ret)
++		goto err_free;
++
++	return 0;
++
++err_free:
++	nci_free_device(nfc->ndev);
++	return ret;
++}
++
++static void st21nfc_remove(struct i2c_client *client)
++{
++	struct st21nfc *nfc = i2c_get_clientdata(client);
++
++	nci_unregister_device(nfc->ndev);
++	devm_free_irq(&client->dev, client->irq, nfc);
++	nci_free_device(nfc->ndev);
++}
++
++static const struct of_device_id st21nfc_of_match[] = {
++	{ .compatible = "st,st21nfc" },
++	{}
++};
++MODULE_DEVICE_TABLE(of, st21nfc_of_match);
++
++static struct i2c_driver st21nfc_driver = {
++	.driver = {
++		.name = "st21nfc",
++		.of_match_table = st21nfc_of_match,
++	},
++	.probe = st21nfc_probe,
++	.remove = st21nfc_remove,
++};
++module_i2c_driver(st21nfc_driver);
++
++MODULE_DESCRIPTION("ST21NFC and ST54 NFC controllers on I2C");
++MODULE_LICENSE("GPL");
