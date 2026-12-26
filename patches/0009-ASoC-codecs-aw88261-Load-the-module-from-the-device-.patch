@@ -1,6 +1,6 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kash Cotton <254971883+kashcotton@users.noreply.github.com>
-Date: Fri, 25 Dec 2026 22:55:34 -0800
+Date: Sat, 26 Dec 2026 15:27:24 -0800
 Subject: [PATCH] ASoC: codecs: aw88261: Load the module from the device tree
 
 It only had an I2C ID table, so nothing loaded it.

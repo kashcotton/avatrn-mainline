@@ -1,0 +1,24 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kash Cotton <254971883+kashcotton@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 15:27:26 -0800
+Subject: [PATCH] power: supply: qcom_battmgr: Keep sleeping when the battery
+ level changes
+
+The charger still wakes the system up.
+---
+ drivers/power/supply/qcom_battmgr.c | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/drivers/power/supply/qcom_battmgr.c b/drivers/power/supply/qcom_battmgr.c
+index 7454ec0..f1cccef 100644
+--- a/drivers/power/supply/qcom_battmgr.c
++++ b/drivers/power/supply/qcom_battmgr.c
+@@ -1645,6 +1645,8 @@ static int qcom_battmgr_probe(struct auxiliary_device *adev,
+ 
+ 	psy_cfg.drv_data = battmgr;
+ 	psy_cfg.fwnode = dev_fwnode(&adev->dev);
++	/* The battery reports every change of its voltage and level */
++	psy_cfg.no_wakeup_source = true;
+ 
+ 	psy_cfg_supply.drv_data = battmgr;
+ 	psy_cfg_supply.fwnode = dev_fwnode(&adev->dev);

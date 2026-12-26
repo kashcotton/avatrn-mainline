@@ -1,0 +1,206 @@
+#!/usr/bin/python3
+"""Ambient display: a dim clock on the lock screen while the phone rests.
+
+Modes: "peek" shows it for a few seconds when the phone is picked up, "always" keeps it on until
+the phone is in a pocket, "off" leaves the screen black.
+
+AmbientDisplay.qml in the lock screen draws it. This decides when, and controls the screen.
+"""
+import glob
+import os
+import subprocess
+
+import dbus
+import dbus.mainloop.glib
+import dbus.service
+from gi.repository import GLib
+
+NAME = 'org.avatrn.Ambient'
+PATH = '/org/avatrn/Ambient'
+PROPERTIES = 'org.freedesktop.DBus.Properties'
+MODES = 'peek', 'always', 'off'
+CONFIG = os.path.expanduser('~/.config/avatrn-ambient')
+
+PEEK_SECONDS = 6
+# Time for the lock screen to draw the clock before anybody sees it
+DRAW_MS = 200
+BRIGHTNESS = 160
+
+# Don't sleep and don't turn off the screen
+INHIBIT = 1 | 4
+
+
+class Ambient(dbus.service.Object):
+    def __init__(self):
+        self.session = dbus.SessionBus()
+        self.system = dbus.SystemBus()
+        super().__init__(dbus.service.BusName(NAME, self.session), PATH)
+        self.active = False
+        self.screen = True
+        self.stowed = False
+        self.slept = False
+        self.cookie = None
+        self.timer = None
+        self.brightness = None
+        self.backlight = next(iter(glob.glob('/sys/class/backlight/*/brightness')), None)
+        try:
+            with open(CONFIG) as file:
+                self.mode = file.read().strip()
+        except OSError:
+            self.mode = ''
+        if self.mode not in MODES:
+            self.mode = MODES[0]
+        self.system.add_signal_receiver(self.sleep_changed, 'PrepareForSleep',
+                                        'org.freedesktop.login1.Manager')
+
+    # D-Bus
+    @dbus.service.method(PROPERTIES, 'ss', 'v')
+    def Get(self, _, name):
+        return self.GetAll(_)[name]
+
+    @dbus.service.method(PROPERTIES, 's', 'a{sv}')
+    def GetAll(self, _):
+        return {'Active': dbus.Boolean(self.active), 'Mode': dbus.String(self.mode)}
+
+    @dbus.service.signal(PROPERTIES, 'sa{sv}as')
+    def PropertiesChanged(self, interface, changed, invalidated):
+        pass
+
+    @dbus.service.method(NAME)
+    def NextMode(self):
+        self.mode = MODES[(MODES.index(self.mode) + 1) % len(MODES)]
+        with open(CONFIG, 'w') as file:
+            file.write(self.mode + '\n')
+        self.changed('Mode')
+
+    @dbus.service.method(NAME)
+    def Peek(self):
+        if self.mode == 'peek' and not self.active and not self.screen and not self.stowed:
+            self.show()
+            self.timer = GLib.timeout_add_seconds(PEEK_SECONDS, self.peek_done)
+
+    @dbus.service.method(NAME, 'b')
+    def SetStowed(self, stowed):
+        self.stowed = bool(stowed)
+        if self.mode != 'always':
+            return
+        if self.stowed and self.active:
+            self.hide(screen=False)
+        elif not self.stowed and not self.active and not self.screen:
+            self.show()
+
+    @dbus.service.method(NAME, 'b')
+    def ScreenChanged(self, on):
+        """The lock screen reports it, so the phone is locked"""
+        on = bool(on)
+        if on == self.screen:
+            return
+        self.screen = on
+        if on:
+            return
+        if self.active:
+            # Only the power button turns it off now, to get to the lock screen
+            self.hide(screen=True)
+        elif self.mode == 'always' and not self.stowed:
+            GLib.timeout_add(300, self.show_if_off)
+
+    @dbus.service.method(NAME)
+    def Dismiss(self):
+        """Somebody touched the clock"""
+        if self.active:
+            self.hide(screen=True)
+
+    # The rest
+    def changed(self, name):
+        self.PropertiesChanged(NAME, {name: self.GetAll(NAME)[name]}, [])
+
+    def sleep_changed(self, sleeping):
+        self.slept = True
+        if sleeping:
+            self.screen = False
+
+    def show_if_off(self):
+        if not self.screen and not self.active:
+            self.show()
+
+    def show(self):
+        self.active = True
+        self.screen = True
+        self.changed('Active')
+        self.inhibit(True)
+        self.brightness = self.get_brightness()
+        self.dpms('on')
+        # KWin sets its own brightness when the screen comes on
+        for delay in 0, DRAW_MS, 2 * DRAW_MS:
+            GLib.timeout_add(delay, self.dim)
+
+    def dim(self):
+        if self.active:
+            self.set_brightness(BRIGHTNESS)
+
+    def hide(self, screen):
+        if self.timer:
+            GLib.source_remove(self.timer)
+            self.timer = None
+        if screen:
+            self.active = False
+            self.changed('Active')
+            self.dpms('on')
+        else:
+            self.dpms('off')
+            self.active = False
+            self.changed('Active')
+        self.screen = screen
+        if screen:
+            self.set_brightness(self.brightness)
+        self.inhibit(False)
+
+    def peek_done(self):
+        self.timer = None
+        self.hide(screen=False)
+        # Picking up the phone woke it, and nobody used it
+        if self.slept:
+            GLib.timeout_add(500, self.sleep)
+
+    def sleep(self):
+        if not self.active and not self.screen:
+            self.call('org.kde.Solid.PowerManagement',
+                      '/org/kde/Solid/PowerManagement/Actions/SuspendSession',
+                      'org.kde.Solid.PowerManagement.Actions.SuspendSession', 'suspendToRam')
+
+    def inhibit(self, on):
+        target = ('org.kde.Solid.PowerManagement.PolicyAgent',
+                  '/org/kde/Solid/PowerManagement/PolicyAgent',
+                  'org.kde.Solid.PowerManagement.PolicyAgent')
+        if on and self.cookie is None:
+            self.cookie = self.call(*target, 'AddInhibition', dbus.UInt32(INHIBIT),
+                                    'Ambient display', 'The clock is on')
+        elif not on and self.cookie is not None:
+            self.call(*target, 'ReleaseInhibition', self.cookie)
+            self.cookie = None
+
+    def call(self, service, path, interface, method, *args):
+        try:
+            return self.session.get_object(service, path, introspect=False).get_dbus_method(
+                method, interface)(*args)
+        except dbus.DBusException as error:
+            print(error, flush=True)
+
+    def dpms(self, state):
+        subprocess.run(['kscreen-doctor', '--dpms', state], stdout=subprocess.DEVNULL)
+
+    def get_brightness(self):
+        with open(self.backlight) as file:
+            return int(file.read())
+
+    def set_brightness(self, value):
+        try:
+            with open(self.backlight, 'w') as file:
+                file.write(str(value))
+        except OSError as error:
+            print(error, flush=True)
+
+
+dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
+ambient = Ambient()
+GLib.MainLoop().run()

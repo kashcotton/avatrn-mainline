@@ -59,11 +59,12 @@ Tested on the XT2405-1 with 8 GB of RAM. Other variants are untested.
 | Vibration | Working | |
 | Flashlight | Working | |
 | Moto gestures | Working | Chop twice for the flashlight, twist twice for the camera app. Tapping the back twice for a screenshot is untested |
-| Calls, SMS, mobile data | In progress | The modem starts and finds a network, not yet tested with a SIM card |
-| Ultrawide and front cameras | Partial | Raw pictures at 30 fps with libcamera. Not tested in a camera app, no autofocus |
-| Main camera | In progress | Detected, no picture yet |
+| Sleep | Partial | Processors sleep and the power button or an alarm wakes the phone. The SoC doesn't reach its lowest power state, battery use is not measured |
+| Ambient display | Partial | Dim clock on the lock screen: on movement, always or off. The clock is sometimes out of place. Waking it by picking up the phone is untested |
+| Calls, SMS, mobile data | In progress | The modem starts and finds a network, not yet tested with a SIM card. Calls have no sound yet |
+| Cameras | Partial | Main, ultrawide and front give raw pictures at 30 fps with libcamera. In the camera app they are dark, green and upside down. No autofocus |
 | NFC | In progress | The chip starts and looks for tags. Reading one is untested |
-| eSIM | Untested | |
+| eSIM | Untested | The chip can be read, no profile has been installed |
 | Fingerprint | Not working | Controlled by TrustZone, may not be possible to support |
 
 Technical details are in [docs/hardware.md](docs/hardware.md).

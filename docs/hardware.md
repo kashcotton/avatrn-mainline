@@ -100,7 +100,8 @@ triggered through SDAM 46 of the PMK8350.
 - It crashes with `rmts_get_buffer api failed` until `rmtfs` runs with copies of `modemst1`,
   `modemst2`, `fsg` and `fsc`. Changes stay in memory, the partitions are never written.
 - SIM slot 1 is the tray, 2 is the eSIM.
-
+- Calls need a voice graph on the ADSP, which mainline can't set up. The Poco F5 has patches for it:
+  https://github.com/Halhadus/marble-call-audio
 - Without a SIM it takes ModemManager about a minute after the start to show the modem.
 
 ## ADSP services
@@ -108,6 +109,16 @@ triggered through SDAM 46 of the PMK8350.
 Sound, battery status and charging all go through the ADSP. It says hello as soon as its channel
 opens, and `qrtr-smd` dropped that if the driver was still in its probe function. On those boots
 there is no sound card and the battery is at 0%. There is a patch for it.
+
+## Sleep
+
+- `s2idle` is the default. In `deep`, every message from the ADSP or the modem woke the phone up.
+- The RTC of the PMK8350 can wake the phone. Its time can't be set, only an offset can be kept.
+- `qcom_stats` shows the CPUs, the ADSP and the modem asleep. `cxsd`, `aosd` and `ddr` stay at 0,
+  so something still keeps CX on. The WPSS doesn't enter sleep after a normal boot, but stopping it
+  makes no difference.
+- Two drivers kept the crystal on: UFS enabled its lane clocks twice, and the DSI PHY left its
+  interface clock prepared. There are patches for both.
 
 ## Cameras
 
@@ -121,7 +132,7 @@ there is no sound card and the battery is at 0%. There is a patch for it.
 - One driver, `table-sensor`, handles all three. The register tables are the ones Android uses.
 - The Bayer order is GBRG for the ultrawide camera and GRBG for the front one.
 - libcamera needs `CONFIG_DMABUF_HEAPS_SYSTEM`. The CMA area is too small for its buffers.
-- The main camera sends data, but the VFE reports an input data violation and no frame arrives.
+- The TFE takes 32 bits per clock cycle. The main camera overflows it at 432 MHz and needs 548.
 - Reading the CSID and VFE registers through `/dev/mem` while streaming reset the phone.
 
 ## NFC

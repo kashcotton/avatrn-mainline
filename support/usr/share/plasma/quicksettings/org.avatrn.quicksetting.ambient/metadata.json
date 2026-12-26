@@ -1,0 +1,10 @@
+{
+    "KPackageStructure": "KPackage/GenericQML",
+    "KPlugin": {
+        "Description": "Shows a dim clock while the phone rests",
+        "Icon": "clock",
+        "Id": "org.avatrn.quicksetting.ambient",
+        "License": "GPL",
+        "Name": "Ambient Display"
+    }
+}

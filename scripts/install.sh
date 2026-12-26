@@ -38,14 +38,22 @@ receive build/super-start.img "dd if=$super bs=1048576 count=1 2>/dev/null"
 [ -f build/stock/super-start.img ] || cp build/super-start.img build/stock/super-start.img
 
 size() { wc -c < "$1" | tr -d ' '; }
+old=$(python3 scripts/super.py list build/super-start.img "$slot")
+
+# room NAME BYTES: keep the size of an old partition if the new system fits. Then linux_data doesn't move.
+room() {
+	local had
+	had=$(awk -v name="$1" '$1 == name {print $3}' <<< "$old")
+	if [ "${had:-0}" -ge "$2" ]; then echo "$1=$had"; else echo "$1=$2"; fi
+}
 places=$(python3 scripts/super.py add build/super-start.img build/super-new.img "$slot" \
-	linux_root="$(size "$image")" linux_support="$(size build/support.erofs)" \
+	"$(room linux_root "$(size "$image")")" "$(room linux_support "$(size build/support.erofs)")" \
 	linux_data=$((DATA_MB * 1024 * 1024)))
 
-old_data=$(python3 scripts/super.py list build/super-start.img "$slot" | grep '^linux_data ' || true)
+old_data=$(grep '^linux_data ' <<< "$old" || true)
 new_data=$(grep '^linux_data ' <<< "$places")
 if [ -n "$old_data" ] && [ "$old_data" != "$new_data" ]; then
-	echo "The new system has another size, so your files can't stay where they are. Save them and run uninstall.sh first." >&2
+	echo "The new system needs more space, so your files can't stay where they are. Save them and run uninstall.sh first." >&2
 	exit 1
 fi
 

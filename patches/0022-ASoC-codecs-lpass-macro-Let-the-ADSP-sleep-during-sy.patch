@@ -1,0 +1,239 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kash Cotton <254971883+kashcotton@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 15:27:26 -0800
+Subject: [PATCH] ASoC: codecs: lpass-macro: Let the ADSP sleep during system
+ suspend
+
+The macros and the LPI pin controller kept their votes for the LPASS
+hardware blocks from boot on. The ADSP never slept, and so neither did the
+rest of the SoC.
+---
+ drivers/pinctrl/qcom/pinctrl-lpass-lpi.c      | 21 +++++++++++
+ drivers/pinctrl/qcom/pinctrl-lpass-lpi.h      |  2 ++
+ .../pinctrl/qcom/pinctrl-sm8450-lpass-lpi.c   |  1 +
+ sound/soc/codecs/lpass-rx-macro.c             | 35 +++++++++++++++++++
+ sound/soc/codecs/lpass-tx-macro.c             | 35 +++++++++++++++++++
+ sound/soc/codecs/lpass-va-macro.c             | 35 +++++++++++++++++++
+ 6 files changed, 129 insertions(+)
+
+diff --git a/drivers/pinctrl/qcom/pinctrl-lpass-lpi.c b/drivers/pinctrl/qcom/pinctrl-lpass-lpi.c
+index 76aed32..1816a51 100644
+--- a/drivers/pinctrl/qcom/pinctrl-lpass-lpi.c
++++ b/drivers/pinctrl/qcom/pinctrl-lpass-lpi.c
+@@ -559,5 +559,26 @@ void lpi_pinctrl_remove(struct platform_device *pdev)
+ }
+ EXPORT_SYMBOL_GPL(lpi_pinctrl_remove);
+ 
++static int lpi_pinctrl_suspend_late(struct device *dev)
++{
++	struct lpi_pinctrl *pctrl = dev_get_drvdata(dev);
++
++	clk_bulk_disable_unprepare(MAX_LPI_NUM_CLKS, pctrl->clks);
++
++	return 0;
++}
++
++static int lpi_pinctrl_resume_early(struct device *dev)
++{
++	struct lpi_pinctrl *pctrl = dev_get_drvdata(dev);
++
++	return clk_bulk_prepare_enable(MAX_LPI_NUM_CLKS, pctrl->clks);
++}
++
++const struct dev_pm_ops lpi_pinctrl_pm_ops = {
++	LATE_SYSTEM_SLEEP_PM_OPS(lpi_pinctrl_suspend_late, lpi_pinctrl_resume_early)
++};
++EXPORT_SYMBOL_GPL(lpi_pinctrl_pm_ops);
++
+ MODULE_DESCRIPTION("QTI LPI GPIO pin control driver");
+ MODULE_LICENSE("GPL");
+diff --git a/drivers/pinctrl/qcom/pinctrl-lpass-lpi.h b/drivers/pinctrl/qcom/pinctrl-lpass-lpi.h
+index f483684..9dc3a40 100644
+--- a/drivers/pinctrl/qcom/pinctrl-lpass-lpi.h
++++ b/drivers/pinctrl/qcom/pinctrl-lpass-lpi.h
+@@ -105,6 +105,8 @@ struct lpi_pinctrl_variant_data {
+ 	unsigned int flags;
+ };
+ 
++extern const struct dev_pm_ops lpi_pinctrl_pm_ops;
++
+ int lpi_pinctrl_probe(struct platform_device *pdev);
+ void lpi_pinctrl_remove(struct platform_device *pdev);
+ 
+diff --git a/drivers/pinctrl/qcom/pinctrl-sm8450-lpass-lpi.c b/drivers/pinctrl/qcom/pinctrl-sm8450-lpass-lpi.c
+index 439f654..ead418a 100644
+--- a/drivers/pinctrl/qcom/pinctrl-sm8450-lpass-lpi.c
++++ b/drivers/pinctrl/qcom/pinctrl-sm8450-lpass-lpi.c
+@@ -206,6 +206,7 @@ static struct platform_driver lpi_pinctrl_driver = {
+ 	.driver = {
+ 		   .name = "qcom-sm8450-lpass-lpi-pinctrl",
+ 		   .of_match_table = lpi_pinctrl_of_match,
++		   .pm = pm_sleep_ptr(&lpi_pinctrl_pm_ops),
+ 	},
+ 	.probe = lpi_pinctrl_probe,
+ 	.remove = lpi_pinctrl_remove,
+diff --git a/sound/soc/codecs/lpass-rx-macro.c b/sound/soc/codecs/lpass-rx-macro.c
+index a8fc842..ef5b226 100644
+--- a/sound/soc/codecs/lpass-rx-macro.c
++++ b/sound/soc/codecs/lpass-rx-macro.c
+@@ -637,6 +637,7 @@ enum {
+ 
+ struct rx_macro {
+ 	struct device *dev;
++	bool votes_dropped;
+ 	int comp_enabled[RX_MACRO_COMP_MAX];
+ 	/* Main path clock users count */
+ 	int main_clk_users[INTERP_MAX];
+@@ -4018,8 +4019,42 @@ static int rx_macro_runtime_resume(struct device *dev)
+ 	return ret;
+ }
+ 
++/* The votes for the hardware blocks keep the ADSP awake */
++static int rx_macro_suspend_late(struct device *dev)
++{
++	struct rx_macro *rx = dev_get_drvdata(dev);
++
++	rx->votes_dropped = pm_runtime_status_suspended(dev);
++	if (rx->votes_dropped) {
++		clk_disable_unprepare(rx->dcodec);
++		clk_disable_unprepare(rx->macro);
++	}
++
++	return 0;
++}
++
++static int rx_macro_resume_early(struct device *dev)
++{
++	struct rx_macro *rx = dev_get_drvdata(dev);
++	int ret;
++
++	if (!rx->votes_dropped)
++		return 0;
++
++	ret = clk_prepare_enable(rx->macro);
++	if (ret)
++		return ret;
++
++	ret = clk_prepare_enable(rx->dcodec);
++	if (ret)
++		clk_disable_unprepare(rx->macro);
++
++	return ret;
++}
++
+ static const struct dev_pm_ops rx_macro_pm_ops = {
+ 	RUNTIME_PM_OPS(rx_macro_runtime_suspend, rx_macro_runtime_resume, NULL)
++	LATE_SYSTEM_SLEEP_PM_OPS(rx_macro_suspend_late, rx_macro_resume_early)
+ };
+ 
+ static struct platform_driver rx_macro_driver = {
+diff --git a/sound/soc/codecs/lpass-tx-macro.c b/sound/soc/codecs/lpass-tx-macro.c
+index 8cf8a9b..2756839 100644
+--- a/sound/soc/codecs/lpass-tx-macro.c
++++ b/sound/soc/codecs/lpass-tx-macro.c
+@@ -265,6 +265,7 @@ struct tx_macro_data {
+ 
+ struct tx_macro {
+ 	struct device *dev;
++	bool votes_dropped;
+ 	const struct tx_macro_data *data;
+ 	struct snd_soc_component *component;
+ 	struct hpf_work tx_hpf_work[NUM_DECIMATORS];
+@@ -2448,8 +2449,42 @@ static int tx_macro_runtime_resume(struct device *dev)
+ 	return ret;
+ }
+ 
++/* The votes for the hardware blocks keep the ADSP awake */
++static int tx_macro_suspend_late(struct device *dev)
++{
++	struct tx_macro *tx = dev_get_drvdata(dev);
++
++	tx->votes_dropped = pm_runtime_status_suspended(dev);
++	if (tx->votes_dropped) {
++		clk_disable_unprepare(tx->dcodec);
++		clk_disable_unprepare(tx->macro);
++	}
++
++	return 0;
++}
++
++static int tx_macro_resume_early(struct device *dev)
++{
++	struct tx_macro *tx = dev_get_drvdata(dev);
++	int ret;
++
++	if (!tx->votes_dropped)
++		return 0;
++
++	ret = clk_prepare_enable(tx->macro);
++	if (ret)
++		return ret;
++
++	ret = clk_prepare_enable(tx->dcodec);
++	if (ret)
++		clk_disable_unprepare(tx->macro);
++
++	return ret;
++}
++
+ static const struct dev_pm_ops tx_macro_pm_ops = {
+ 	RUNTIME_PM_OPS(tx_macro_runtime_suspend, tx_macro_runtime_resume, NULL)
++	LATE_SYSTEM_SLEEP_PM_OPS(tx_macro_suspend_late, tx_macro_resume_early)
+ };
+ 
+ static const struct tx_macro_data lpass_ver_9 = {
+diff --git a/sound/soc/codecs/lpass-va-macro.c b/sound/soc/codecs/lpass-va-macro.c
+index 38e8b19..9887586 100644
+--- a/sound/soc/codecs/lpass-va-macro.c
++++ b/sound/soc/codecs/lpass-va-macro.c
+@@ -196,6 +196,7 @@ enum {
+ 
+ struct va_macro {
+ 	struct device *dev;
++	bool votes_dropped;
+ 	unsigned long active_ch_mask[VA_MACRO_MAX_DAIS];
+ 	unsigned long active_ch_cnt[VA_MACRO_MAX_DAIS];
+ 	u16 dmic_clk_div;
+@@ -1722,8 +1723,42 @@ static int va_macro_runtime_resume(struct device *dev)
+ }
+ 
+ 
++/* The votes for the hardware blocks keep the ADSP awake */
++static int va_macro_suspend_late(struct device *dev)
++{
++	struct va_macro *va = dev_get_drvdata(dev);
++
++	va->votes_dropped = pm_runtime_status_suspended(dev);
++	if (va->votes_dropped) {
++		clk_disable_unprepare(va->dcodec);
++		clk_disable_unprepare(va->macro);
++	}
++
++	return 0;
++}
++
++static int va_macro_resume_early(struct device *dev)
++{
++	struct va_macro *va = dev_get_drvdata(dev);
++	int ret;
++
++	if (!va->votes_dropped)
++		return 0;
++
++	ret = clk_prepare_enable(va->macro);
++	if (ret)
++		return ret;
++
++	ret = clk_prepare_enable(va->dcodec);
++	if (ret)
++		clk_disable_unprepare(va->macro);
++
++	return ret;
++}
++
+ static const struct dev_pm_ops va_macro_pm_ops = {
+ 	RUNTIME_PM_OPS(va_macro_runtime_suspend, va_macro_runtime_resume, NULL)
++	LATE_SYSTEM_SLEEP_PM_OPS(va_macro_suspend_late, va_macro_resume_early)
+ };
+ 
+ static const struct of_device_id va_macro_dt_match[] = {

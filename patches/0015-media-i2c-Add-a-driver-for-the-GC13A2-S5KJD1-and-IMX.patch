@@ -1,6 +1,6 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kash Cotton <254971883+kashcotton@users.noreply.github.com>
-Date: Fri, 25 Dec 2026 22:55:35 -0800
+Date: Sat, 26 Dec 2026 15:27:25 -0800
 Subject: [PATCH] media: i2c: Add a driver for the GC13A2, S5KJD1 and IMX896
 
 They are the ultrawide, front and main cameras of the Motorola Edge 2024. The

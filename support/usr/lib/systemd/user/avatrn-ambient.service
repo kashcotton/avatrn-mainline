@@ -1,0 +1,9 @@
+[Unit]
+Description=Ambient display
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=/usr/lib/avatrn/ambient
+Restart=on-failure
+RestartSec=2

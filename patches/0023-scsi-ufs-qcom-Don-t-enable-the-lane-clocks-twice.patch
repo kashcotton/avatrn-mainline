@@ -1,0 +1,27 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kash Cotton <254971883+kashcotton@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 15:27:26 -0800
+Subject: [PATCH] scsi: ufs: qcom: Don't enable the lane clocks twice
+
+Both ufs_qcom_resume() and ufs_qcom_setup_clocks() enable them when the
+link leaves hibernation, but they are disabled once. The clocks and the
+crystal behind them stayed on forever, so the SoC never reached its
+lowest power state.
+---
+ drivers/ufs/host/ufs-qcom.c | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/drivers/ufs/host/ufs-qcom.c b/drivers/ufs/host/ufs-qcom.c
+index eba0e66..5cdd7f3 100644
+--- a/drivers/ufs/host/ufs-qcom.c
++++ b/drivers/ufs/host/ufs-qcom.c
+@@ -355,6 +355,9 @@ static int ufs_qcom_enable_lane_clks(struct ufs_qcom_host *host)
+ {
+ 	int err;
+ 
++	if (host->is_lane_clks_enabled)
++		return 0;
++
+ 	err = clk_bulk_prepare_enable(host->num_clks, host->clks);
+ 	if (err)
+ 		return err;

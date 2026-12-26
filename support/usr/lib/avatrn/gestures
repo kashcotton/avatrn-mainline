@@ -1,6 +1,7 @@
 #!/usr/bin/python3
 """Motorola's gestures: chop twice for the flashlight, twist twice for the camera and tap the
-back twice for a screenshot.
+back twice for a screenshot. Picking the phone up and putting it into a pocket control the ambient
+display.
 
 The detectors run on the ADSP, next to the other sensors. This talks to its sensor service
 directly, because libssc only knows the usual sensors.
@@ -166,10 +167,15 @@ def flashlight():
     vibrate()
 
 
+def screen_on():
+    subprocess.run(['kscreen-doctor', '--dpms', 'on'], stdout=subprocess.DEVNULL)
+
+
 def camera():
     for name in CAMERAS:
         if shutil.which(name):
             vibrate()
+            screen_on()
             if subprocess.run(['pgrep', '-x', name[:15]], stdout=subprocess.DEVNULL).returncode:
                 start(name)
             else:
@@ -202,15 +208,34 @@ def screenshot():
         start('spectacle', '--background', '--fullscreen')
 
 
+def ambient(method, *arguments):
+    subprocess.Popen(['gdbus', 'call', '--session', '--dest', 'org.avatrn.Ambient',
+                      '--object-path', '/org/avatrn/Ambient', '--method',
+                      'org.avatrn.Ambient.' + method, *arguments],
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def glance(state):
+    if state == 1:
+        ambient('Peek')
+
+
+def stowed(state):
+    ambient('SetStowed', 'true' if state else 'false')
+
+
 GESTURES = {'mot_chopchop': flashlight, 'mot_camgest': camera, 'mot_tap': screenshot}
+# These have a state, and report it once at the start
+STATES = {'mot_glance': glance, 'mot_stowed': stowed}
 
 
 def run():
     sensors = Sensors()
-    for name in GESTURES:
+    for name in (*GESTURES, *STATES):
         sensors.send(LOOKUP_SENSOR, MSG_LOOKUP, field(1, name.encode()) + b'\x10\x01\x18\x01')
 
     actions = {}
+    states = {}
     last = {}
     for sensor, message, body in sensors.events():
         if sensor == LOOKUP_SENSOR and message == MSG_LOOKUP_REPLY:
@@ -223,6 +248,14 @@ def run():
                     if name in GESTURES and uid not in actions:
                         actions[uid] = GESTURES[name]
                         sensors.send(uid, MSG_ENABLE_ON_CHANGE)
+                    elif name in STATES and uid not in states:
+                        states[uid] = STATES[name]
+                        sensors.send(uid, MSG_ENABLE_ON_CHANGE)
+        elif sensor in states:
+            state = dict(parse(body)).get(1)
+            if isinstance(state, int):
+                print(states[sensor].__name__, state, flush=True)
+                states[sensor](state)
         elif message in (MSG_GESTURE, MSG_TAP) and sensor in actions:
             # The end of a gesture is often reported as another one
             if time.monotonic() - last.get(sensor, 0) < 0.7:

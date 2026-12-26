@@ -1,0 +1,126 @@
+--- a/AmbientDisplay.qml
++++ b/AmbientDisplay.qml
+@@ -0,0 +1,110 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++
++import QtQuick
++import QtQuick.Window
++
++import org.kde.kirigami as Kirigami
++import org.kde.plasma.clock
++import org.kde.plasma.components 3.0 as PC3
++import org.kde.plasma.private.mobileshell as MobileShell
++import org.kde.plasma.private.mobileshell.dpmsplugin as DPMS
++import org.kde.plasma.workspace.dbus as DBus
++
++/**
++ * The ambient display, a dim clock on black. /usr/lib/avatrn/ambient turns it on and off.
++ */
++Rectangle {
++    id: root
++
++    property int notificationCount: 0
++
++    visible: ambient.properties.Active ?? false
++    color: "black"
++
++    function call(member, args = []) {
++        DBus.SessionBus.asyncCall({
++            service: "org.avatrn.Ambient",
++            path: "/org/avatrn/Ambient",
++            iface: "org.avatrn.Ambient",
++            member: member,
++            arguments: args,
++        });
++    }
++
++    DBus.Properties {
++        id: ambient
++        busType: DBus.BusType.Session
++        service: "org.avatrn.Ambient"
++        path: "/org/avatrn/Ambient"
++        iface: "org.avatrn.Ambient"
++    }
++
++    DPMS.DPMSUtil {
++        onDpmsTurnedOff: (screen) => {
++            if (screen.name === Screen.name) {
++                root.call("ScreenChanged", [new DBus.bool(false)]);
++            }
++        }
++        onDpmsTurnedOn: (screen) => {
++            if (screen.name === Screen.name) {
++                root.call("ScreenChanged", [new DBus.bool(true)]);
++            }
++        }
++    }
++
++    Clock {
++        id: clock
++    }
++
++    MouseArea {
++        anchors.fill: parent
++        onPressed: root.call("Dismiss")
++    }
++
++    Column {
++        // Move a little every minute, so the clock doesn't burn in
++        readonly property int minute: clock.dateTime.getMinutes()
++
++        x: (root.width - width) / 2 + (minute * 7 % 11 - 5) * 4
++        y: root.height * 0.28 + (minute * 5 % 13 - 6) * 5
++        spacing: Kirigami.Units.smallSpacing
++
++        PC3.Label {
++            anchors.horizontalCenter: parent.horizontalCenter
++            text: Qt.formatTime(clock.dateTime, MobileShell.ShellUtil.isSystem24HourFormat ? "h:mm" : "h:mm ap").split(" ")[0]
++            color: "#d0d0d0"
++            font.weight: Font.Light
++            font.pointSize: 64
++        }
++
++        PC3.Label {
++            anchors.horizontalCenter: parent.horizontalCenter
++            text: clock.dateTime.toLocaleDateString(Qt.locale(), Locale.LongFormat)
++            color: "#a0a0a0"
++            font.pointSize: 12
++        }
++
++        Row {
++            anchors.horizontalCenter: parent.horizontalCenter
++            topPadding: Kirigami.Units.largeSpacing
++            spacing: Kirigami.Units.smallSpacing
++            visible: root.notificationCount > 0
++
++            Kirigami.Icon {
++                anchors.verticalCenter: label.verticalCenter
++                width: Kirigami.Units.iconSizes.small
++                height: width
++                source: "notifications-symbolic"
++                color: "#a0a0a0"
++                isMask: true
++            }
++
++            PC3.Label {
++                id: label
++                text: root.notificationCount
++                color: "#a0a0a0"
++                font.pointSize: 12
++            }
++        }
++    }
++}
+--- a/LockScreen.qml
++++ b/LockScreen.qml
+@@ -217,4 +217,10 @@
+             anchors.fill: parent
+         }
+     }
++
++    AmbientDisplay {
++        anchors.fill: parent
++        z: 100
++        notificationCount: root.notifModel.count ?? 0
++    }
+ }

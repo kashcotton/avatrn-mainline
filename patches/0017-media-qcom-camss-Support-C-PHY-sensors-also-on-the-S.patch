@@ -1,6 +1,6 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kash Cotton <254971883+kashcotton@users.noreply.github.com>
-Date: Fri, 25 Dec 2026 22:55:35 -0800
+Date: Sat, 26 Dec 2026 15:27:25 -0800
 Subject: [PATCH] media: qcom: camss: Support C-PHY sensors, also on the SM6450
 
 The common part is the series "media: camss: Add support for C-PHY

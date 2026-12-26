@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kash Cotton <254971883+kashcotton@users.noreply.github.com>
-Date: Fri, 25 Dec 2026 22:55:36 -0800
+Date: Sat, 26 Dec 2026 15:27:26 -0800
 Subject: [PATCH] arm64: dts: qcom: Add the Motorola Edge 2024 (avatrn)
 
 ---
  arch/arm64/boot/dts/qcom/Makefile             |    1 +
- .../boot/dts/qcom/sm7435-motorola-avatrn.dts  | 1272 +++++++++++++++++
- 2 files changed, 1273 insertions(+)
+ .../boot/dts/qcom/sm7435-motorola-avatrn.dts  | 1277 +++++++++++++++++
+ 2 files changed, 1278 insertions(+)
  create mode 100644 arch/arm64/boot/dts/qcom/sm7435-motorola-avatrn.dts
 
 diff --git a/arch/arm64/boot/dts/qcom/Makefile b/arch/arm64/boot/dts/qcom/Makefile
@@ -20,10 +20,10 @@ index 8b5b821..58d27de 100644
 +dtb-$(CONFIG_ARCH_QCOM)	+= sm7435-motorola-avatrn.dtb
 diff --git a/arch/arm64/boot/dts/qcom/sm7435-motorola-avatrn.dts b/arch/arm64/boot/dts/qcom/sm7435-motorola-avatrn.dts
 new file mode 100644
-index 0000000..603f1e3
+index 0000000..3045352
 --- /dev/null
 +++ b/arch/arm64/boot/dts/qcom/sm7435-motorola-avatrn.dts
-@@ -0,0 +1,1272 @@
+@@ -0,0 +1,1277 @@
 +// SPDX-License-Identifier: BSD-3-Clause
 +/*
 + * Motorola Edge 2024 (avatrn, XT2405-1), SM7435 "parrot".
@@ -68,7 +68,7 @@ index 0000000..603f1e3
 +
 +	chosen {
 +		/* The bootloader's command line is lost along with its device tree */
-+		bootargs = "earlycon=efifb keep_bootcon console=tty0 loglevel=7 printk.devkmsg=on clk_ignore_unused pd_ignore_unused regulator_ignore_unused fw_devlink.sync_state=strict panic=20 avatrn.root=ram";
++		bootargs = "earlycon=efifb keep_bootcon console=tty0 loglevel=7 printk.devkmsg=on regulator_ignore_unused fw_devlink.sync_state=strict panic=20 avatrn.root=ram";
 +	};
 +
 +	cam_front_avdd: regulator-cam-front-avdd {
@@ -1259,6 +1259,11 @@ index 0000000..603f1e3
 +			};
 +		};
 +	};
++};
++
++/* Counts from an unknown start, but its alarm wakes the phone */
++&pmk8350_rtc {
++	status = "okay";
 +};
 +
 +&cci1 {

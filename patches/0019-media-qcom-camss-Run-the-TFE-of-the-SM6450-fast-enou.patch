@@ -1,0 +1,57 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kash Cotton <254971883+kashcotton@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 15:27:25 -0800
+Subject: [PATCH] media: qcom: camss: Run the TFE of the SM6450 fast enough
+
+It takes 32 bits per clock cycle and not 64 like the VFEs. With the
+1354 MHz pixel rate of the IMX896 the clock was set to 350 MHz, every frame
+overflowed and none was delivered. Now it is 548 MHz.
+---
+ drivers/media/platform/qcom/camss/camss-vfe.c | 20 +++++++++++++++++--
+ 1 file changed, 18 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/media/platform/qcom/camss/camss-vfe.c b/drivers/media/platform/qcom/camss/camss-vfe.c
+index 2d3d737..656033b 100644
+--- a/drivers/media/platform/qcom/camss/camss-vfe.c
++++ b/drivers/media/platform/qcom/camss/camss-vfe.c
+@@ -918,6 +918,22 @@ static int vfe_match_clock_names(struct vfe_device *vfe,
+ 		!strcmp(clock->name, "camnoc_axi"));
+ }
+ 
++/*
++ * vfe_clock_width - Number of bits of a raw stream handled per clock cycle
++ * @vfe: VFE device
++ * @clock: clocks data
++ */
++static unsigned int vfe_clock_width(struct vfe_device *vfe,
++				    struct camss_clock *clock)
++{
++	/* The TFE overflows below this, its path to the memory is wider */
++	if (vfe->camss->res->version == CAMSS_6450 &&
++	    strcmp(clock->name, "camnoc_axi"))
++		return 32;
++
++	return 64;
++}
++
+ /*
+  * vfe_check_clock_levels - Calculate and set clock rates on VFE module
+  * @clock: clocks data
+@@ -973,7 +989,7 @@ static int vfe_set_clock_rates(struct vfe_device *vfe)
+ 					bpp = camss_format_get_bpp(l->formats,
+ 								   l->nformats,
+ 								   l->fmt[MSM_VFE_PAD_SINK].code);
+-					tmp = pixel_clock[j] * bpp / 64;
++					tmp = pixel_clock[j] * bpp / vfe_clock_width(vfe, clock);
+ 				}
+ 
+ 				if (min_rate < tmp)
+@@ -1054,7 +1070,7 @@ static int vfe_check_clock_rates(struct vfe_device *vfe)
+ 					bpp = camss_format_get_bpp(l->formats,
+ 								   l->nformats,
+ 								   l->fmt[MSM_VFE_PAD_SINK].code);
+-					tmp = pixel_clock[j] * bpp / 64;
++					tmp = pixel_clock[j] * bpp / vfe_clock_width(vfe, clock);
+ 				}
+ 
+ 				if (min_rate < tmp)

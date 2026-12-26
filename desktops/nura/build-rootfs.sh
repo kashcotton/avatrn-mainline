@@ -10,6 +10,7 @@ RELEASE=v26.12
 ALPINE=v3.25
 SENSOR_PROXY=3.9
 DIALER=6.8.4
+LIBSSC=0.4.4
 PMBOOTSTRAP=1766d7e3661764f159cc9d9dc01f9ea8747582e0
 
 if [ ! -f /.dockerenv ]; then
@@ -78,6 +79,8 @@ cp -r $here/files/. $r/
 chroot $r systemctl preset-all
 # The boot image has already set up USB
 chroot $r systemctl mask usb-signaller.service unudhcpd@usb0.service
+# Without usb-signaller it only says "Unknown USB mode"
+chroot $r systemctl --global mask usb-moded-notify.service
 # support.erofs sets the addresses
 chroot $r systemctl mask bootmac@wlan.service bootmac@bluetooth.service
 chroot $r chown -R user:user /home/user
@@ -90,6 +93,9 @@ fi
 # Line up the status bar and keep it away from the camera. Without "prefer" in its qmldir, the shell
 # reads these files and not the copies inside its library.
 patch -p1 -d $r/usr/lib/qt6/qml/org/kde/plasma/private/mobileshell < $here/plasma-mobile-status-bar.patch
+
+# The clock for the ambient display. support.erofs has the rest of it.
+patch -p1 -d $r/usr/share/plasma/shells/org.kde.plasma.mobileshell/contents/lockscreen < $here/plasma-mobile-ambient-display.patch
 
 # Without the patch the screen rotates several times while you shake the phone for a gesture
 d=/build-fs
@@ -107,6 +113,20 @@ patch -p1 -d $d/src < $here/iio-sensor-proxy-delay.patch
 mount --rbind /dev $d/dev
 mount -t proc proc $d/proc
 chroot $d sh -c 'cd /src && meson setup --prefix=/usr -Dssc-support=enabled build && ninja -C build src/iio-sensor-proxy'
+
+# libssc lets every sensor wake the phone up. The gestures don't use it, so nothing else has to.
+sbin/apk.static --root $d --arch aarch64 --cache-dir /b add libqmi-dev protobuf-c-dev protobuf-c-compiler
+curl -fsSL --retry 5 -o libssc.tar.gz https://codeberg.org/DylanVanAssche/libssc/archive/v$LIBSSC.tar.gz
+echo "716d6bd6b34d2d753060c6b54c9a87e34fae75b724c763bf9ef487efa3621587  libssc.tar.gz" | sha256sum -c
+mkdir $d/libssc
+tar xzf libssc.tar.gz --strip-components=1 -C $d/libssc
+sed -i 's/^\(#define SSC_SUSPEND_MODE_WAKEUP[[:space:]]*\)0$/\11/' $d/libssc/src/libssc-client-private.h
+sed -i "/^subdir('\(mocking\|tests\)')/d" $d/libssc/meson.build
+grep -q '^#define SSC_SUSPEND_MODE_WAKEUP[[:space:]]*1$' $d/libssc/src/libssc-client-private.h
+chroot $d sh -c 'cd /libssc && meson setup --prefix=/usr --libdir=lib build && ninja -C build'
+library=$(readlink -f $r/usr/lib/libssc.so.2)
+install -m755 "$(find $d/libssc/build -name "${library##*/}" -type f)" "$library"
+llvm-strip --strip-unneeded "$library"
 
 # Without the patch the IMEI doesn't fit on the screen
 if [ -e $r/usr/bin/plasma-dialer ]; then
