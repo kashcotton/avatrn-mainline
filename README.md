@@ -73,8 +73,11 @@ Technical details are in [docs/hardware.md](docs/hardware.md).
 
 **Phone**
 
-- Unlocked bootloader. Unlocking it erases all data on the phone.
-- Android with root access over ADB, used once to copy the firmware.
+- Unlocked bootloader. Unlocking it erases all data on the phone. Some carrier versions cannot be
+  unlocked, so check this before buying one.
+- Android with root access over ADB, used once to copy the firmware. `adb root` has to work. This was
+  tested on LineageOS with "Rooted debugging" turned on in Developer options. Stock Android with
+  Magisk is untested, and normally refuses `adb root`.
 
 **Computer**
 
