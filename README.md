@@ -47,24 +47,24 @@ Tested on the XT2405-1 with 8 GB of RAM. Other variants are untested.
 | Component | Status | Notes |
 |---|---|---|
 | Display | Working | 1080x2400 at 144 Hz, adjustable brightness |
-| Touchscreen | Working | Multi-touch |
+| Touchscreen | Working | Multi-touch with up to 10 fingers |
 | GPU | Working | Adreno 710, OpenGL ES 3.2, requires Mesa 26.3 or newer |
-| USB | Working | Serial console and networking |
+| USB | Partial | Serial console and networking with a computer. Docks, headphones and other USB devices do not work yet |
 | Internal storage | Working | Write-protected unless you install Linux |
 | Wi-Fi | Working | WCN6750, 2.4, 5 and 6 GHz |
-| Bluetooth | Partial | Audio playback works. Other devices are untested |
-| Audio | Partial | Speakers and main microphone work. Earpiece, second microphone and USB-C headphones are untested |
-| Battery and charging | Working | Charge level and charging status |
+| Bluetooth | Working | Audio playback, mice and keyboards |
+| Audio | Partial | Speakers and main microphone work. Earpiece and second microphone are untested, USB-C headphones do not work yet |
+| Battery and charging | Working | Charge level, wired and wireless charging |
 | Sensors | Working | Accelerometer, gyroscope, compass, light, proximity, pressure |
 | Vibration | Working | |
 | Flashlight | Working | |
 | Moto gestures | Working | Chop twice for the flashlight, twist twice for the camera app. Tapping the back twice for a screenshot is untested |
-| Sleep | Partial | Processors sleep and the power button or an alarm wakes the phone. The SoC doesn't reach its lowest power state, battery use is not measured |
+| Sleep | Partial | Processors sleep and the power button or an alarm wakes the phone. The SoC doesn't reach its lowest power state. One test used 3% battery in 68 minutes |
 | Ambient display | Partial | Dim clock on the lock screen: on movement, always or off. The clock is sometimes out of place. Waking it by picking up the phone is untested |
 | Calls, SMS, mobile data | In progress | The modem starts and finds a network, not yet tested with a SIM card. Calls have no sound yet |
 | Cameras | Partial | Main, ultrawide and front give raw pictures at 30 fps with libcamera. In the camera app they are dark, green and upside down. No autofocus |
 | NFC | In progress | The chip starts and looks for tags. Reading one is untested |
-| eSIM | Untested | The chip can be read, no profile has been installed |
+| eSIM | Partial | Profiles can be downloaded, enabled, disabled and deleted. Connecting to a network does not work yet |
 | Fingerprint | Not working | Controlled by TrustZone, may not be possible to support |
 
 Technical details are in [docs/hardware.md](docs/hardware.md).

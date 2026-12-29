@@ -9,8 +9,8 @@ register settings are the ones Android uses there.
  drivers/media/i2c/Kconfig             |   10 +
  drivers/media/i2c/Makefile            |    1 +
  drivers/media/i2c/table-sensor-regs.h | 1016 +++++++++++++++++++++++++
- drivers/media/i2c/table-sensor.c      |  599 +++++++++++++++
- 4 files changed, 1626 insertions(+)
+ drivers/media/i2c/table-sensor.c      |  601 +++++++++++++++
+ 4 files changed, 1628 insertions(+)
  create mode 100644 drivers/media/i2c/table-sensor-regs.h
  create mode 100644 drivers/media/i2c/table-sensor.c
 
@@ -1071,7 +1071,7 @@ new file mode 100644
 index 0000000..e76bce9
 --- /dev/null
 +++ b/drivers/media/i2c/table-sensor.c
-@@ -0,0 +1,599 @@
+@@ -0,0 +1,601 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Raw camera sensors that are set up with fixed register tables
@@ -1125,6 +1125,7 @@ index 0000000..e76bce9
 +	const char *name;
 +	u32 id_reg;
 +	u16 id;
++	u16 id_revision;	/* bits that differ between revisions */
 +	unsigned int reg_width;		/* 8 or 16 bit values in the tables */
 +	u32 code;
 +	u32 native_width, native_height;
@@ -1212,6 +1213,7 @@ index 0000000..e76bce9
 +	.name = "imx896",
 +	.id_reg = CCI_REG16(0x3af2),
 +	.id = 0x8960,
++	.id_revision = 0xf,
 +	.reg_width = 8,
 +	.code = MEDIA_BUS_FMT_SRGGB10_1X10,
 +	.native_width = 8192, .native_height = 6144,
@@ -1589,7 +1591,7 @@ index 0000000..e76bce9
 +		dev_err_probe(dev, ret, "no answer\n");
 +		goto err_power;
 +	}
-+	if (id != sensor->info->id) {
++	if ((id & ~sensor->info->id_revision) != sensor->info->id) {
 +		ret = dev_err_probe(dev, -ENODEV, "expected chip %04x, found %04llx\n",
 +				    sensor->info->id, id);
 +		goto err_power;
