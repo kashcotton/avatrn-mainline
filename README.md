@@ -52,7 +52,7 @@ Tested on the XT2405-1 with 8 GB of RAM. Other variants are untested.
 | USB | Working | Serial console and networking |
 | Internal storage | Working | Write-protected unless you install Linux |
 | Wi-Fi | Working | WCN6750, 2.4, 5 and 6 GHz |
-| Bluetooth | Partial | Finds devices, connections are untested |
+| Bluetooth | Partial | Audio playback works. Other devices are untested |
 | Audio | Partial | Speakers and main microphone work. Earpiece, second microphone and USB-C headphones are untested |
 | Battery and charging | Working | Charge level and charging status |
 | Sensors | Working | Accelerometer, gyroscope, compass, light, proximity, pressure |

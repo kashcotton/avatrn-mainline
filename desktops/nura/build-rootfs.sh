@@ -58,7 +58,7 @@ apk() { sbin/apk.static --root $r --arch aarch64 --cache-dir /b "$@"; }
 # The apps Nura suggests for the interface
 case $UI in
 plasma-mobile) apps="dolphin kclock krecorder kweather plasma-camera plasma-dialer plasma-mobile-sounds
-	plasma-phonebook qmlkonsole spacebar spectacle ttyescape vvmplayer angelfish lpa-gtk" ;;
+	plasma-phonebook qmlkonsole qt6-qtmultimedia-gstreamer spacebar spectacle ttyescape vvmplayer angelfish lpa-gtk" ;;
 esac
 
 apk add --initdb postmarketos-baselayout
@@ -76,6 +76,12 @@ done
 echo avatrn > $r/etc/hostname
 : > $r/etc/machine-id
 cp -r $here/files/. $r/
+# The recorder stays at 0:00 with Qt's FFmpeg backend, and only keeps recordings if this folder exists
+mkdir -p $r/home/user/Music
+if [ -e $r/usr/share/applications/org.kde.krecorder.desktop ]; then
+	sed -i 's/^Exec=krecorder/Exec=env QT_MEDIA_BACKEND=gstreamer krecorder/' \
+		$r/usr/share/applications/org.kde.krecorder.desktop
+fi
 chroot $r systemctl preset-all
 # The boot image has already set up USB
 chroot $r systemctl mask usb-signaller.service unudhcpd@usb0.service
